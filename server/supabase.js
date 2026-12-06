@@ -273,9 +273,25 @@ export function createSupabaseService(config) {
   }
 
   /** Supabase Auth updateUser({ password }) — the supported password change path. */
-  async function updatePassword({ accessToken, password }) {
+  async function updatePassword({ accessToken, refreshToken, password }) {
     requireConfigured();
-    const { data, error } = await clientFor(accessToken).auth.updateUser({ password });
+    const client = clientFor(accessToken);
+    // updateUser() needs an actual session on the client, not just an
+    // Authorization header; without one Supabase answers "Auth session missing!".
+    if (refreshToken) {
+      const { error: sessionError } = await client.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      if (sessionError) {
+        throw new ApiError(
+          400,
+          'invalid_recovery_token',
+          'That password reset link is invalid or has expired. Request a new link and try again.',
+        );
+      }
+    }
+    const { data, error } = await client.auth.updateUser({ password });
     if (error) {
       const message = String(error.message ?? '');
       const code = String(error.code ?? '');
