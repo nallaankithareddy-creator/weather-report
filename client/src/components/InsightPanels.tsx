@@ -165,7 +165,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
       <Card
         accent="advice"
         icon={ICONS.advice}
-        title="Smart weather advice"
+        title="Smart Weather Advice"
         subtitle="Based on the current reading"
         badge={advice.length ? `${advice.length}` : undefined}
       >
@@ -192,7 +192,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
       <Card
         accent="air"
         icon={ICONS.air}
-        title="Air quality monitor"
+        title="Air Quality Monitor"
         subtitle="OpenWeatherMap air pollution"
         badge={air ? air.category : undefined}
       >
@@ -232,7 +232,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
       <Card
         accent="sun"
         icon={ICONS.sun}
-        title="Sunrise & sunset"
+        title="Sunrise & Sunset"
         subtitle="Local time at this location"
         badge={current.isDay ? 'Daylight' : 'Night'}
       >
@@ -281,7 +281,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
       <Card
         accent="health"
         icon={ICONS.health}
-        title="Weather health index"
+        title="Weather Health Index"
         subtitle="UV, wind, humidity, visibility, pressure"
         badge={uvRow?.available ? `UV ${uvRow.detail}` : undefined}
       >
@@ -309,7 +309,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
       <Card
         accent="alert"
         icon={ICONS.alert}
-        title="Weather alerts"
+        title="Weather Alerts"
         subtitle="Official warnings for this area"
         badge={alerts === null ? 'Unavailable' : alerts.length ? `${alerts.length} active` : 'None'}
       >
@@ -339,7 +339,7 @@ export default function InsightPanels({ data, units }: InsightPanelsProps) {
         )}
       </Card>
 
-      <Card accent="fact" icon={ICONS.fact} title="Weather facts" subtitle="A new fact each day">
+      <Card accent="fact" icon={ICONS.fact} title="Weather Facts" subtitle="A new fact each day">
         <p className="fact">{fact.text}</p>
       </Card>
     </>
