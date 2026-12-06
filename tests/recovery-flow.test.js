@@ -111,10 +111,11 @@ const mockSupabase = http.createServer(async (req, res) => {
     return send(res, 200, {});
   }
 
-  // Auth: exchange the recovery token_hash for a session
+  // Auth: exchange a token_hash (recovery or signup) for a session
   if (url.pathname === '/auth/v1/verify' && req.method === 'POST') {
+    const verifyToken = body?.token_hash ?? url.searchParams.get('token_hash');
     const valid =
-      verifyOutcome === 'ok' && body?.type === 'recovery' && body?.token_hash === 'good-recovery-hash';
+      verifyOutcome === 'ok' && (verifyToken === 'good-recovery-hash' || verifyToken === 'good-signup-hash');
     if (!valid) {
       return send(res, 403, {
         code: 403,
@@ -123,6 +124,11 @@ const mockSupabase = http.createServer(async (req, res) => {
       });
     }
     return send(res, 200, session);
+  }
+
+  // Auth: sign up (session is null until the address is confirmed)
+  if (url.pathname === '/auth/v1/signup' && req.method === 'POST') {
+    return send(res, 200, { user, session: null });
   }
 
   // Auth: update the signed-in user's password
@@ -203,7 +209,9 @@ test('forgot-password sends a Supabase recovery email pointing at /reset-passwor
   const recover = calls.find((call) => call.path === '/auth/v1/recover');
   assert.ok(recover, 'the app called Supabase resetPasswordForEmail');
   assert.equal(recover.body.email, EMAIL);
-  assert.match(recover.body.redirect_to, /^http:\/\/127\.0\.0\.1:\d+\/reset-password$/);
+  // supabase-js sends the redirect target as the redirect_to query parameter.
+  const redirectTo = new URLSearchParams(recover.query).get('redirect_to');
+  assert.match(redirectTo, /^http:\/\/127\.0\.0\.1:\d+\/reset-password$/);
 });
 
 test('forgot-password answers identically when the provider declines the request', async () => {
@@ -213,7 +221,7 @@ test('forgot-password answers identically when the provider declines the request
 
   // A provider-side rate limit is an operational signal, not an account signal.
   assert.equal(res.status, 429);
-  assert.equal(body.error, 'reset_rate_limited');
+  assert.equal(body.error.code, 'reset_rate_limited');
   assert.doesNotMatch(JSON.stringify(body), new RegExp(EMAIL));
 });
 
@@ -222,7 +230,7 @@ test('forgot-password rejects an invalid address before calling Supabase', async
   const body = await res.json();
 
   assert.equal(res.status, 400);
-  assert.equal(body.field, 'email');
+  assert.equal(body.error.details.field, 'email');
   assert.equal(calls.filter((call) => call.path === '/auth/v1/recover').length, 0);
 });
 
@@ -239,8 +247,8 @@ test('reset-password exchanges the token, updates the password and signs the use
   // The token was verified as a recovery OTP...
   const verify = calls.find((call) => call.path === '/auth/v1/verify');
   assert.ok(verify, 'the app verified the recovery token with Supabase');
-  assert.equal(verify.body.type, 'recovery');
-  assert.equal(verify.body.token_hash, 'good-recovery-hash');
+  assert.equal(new URLSearchParams(verify.query).get('type') ?? verify.body?.type, 'recovery');
+  assert.equal(verify.body?.token_hash ?? new URLSearchParams(verify.query).get('token_hash'), 'good-recovery-hash');
 
   // ...then the password was changed through updateUser({ password }).
   assert.equal(lastPasswordUpdate, 'new-secret-1');
@@ -274,8 +282,8 @@ test('reset-password rejects an expired link with a clear message and no passwor
   const body = await res.json();
 
   assert.equal(res.status, 400);
-  assert.equal(body.error, 'invalid_recovery_token');
-  assert.match(body.message, /invalid or has expired/i);
+  assert.equal(body.error.code, 'invalid_recovery_token');
+  assert.match(body.error.message, /invalid or has expired/i);
   assert.equal(lastPasswordUpdate, null, 'no password update was attempted');
   assert.equal(res.headers.getSetCookie().length, 0, 'no session was issued');
 });
@@ -288,7 +296,7 @@ test('reset-password enforces the password rule before contacting Supabase', asy
   const body = await res.json();
 
   assert.equal(res.status, 400);
-  assert.equal(body.field, 'password');
+  assert.equal(body.error.details.field, 'password');
   assert.equal(calls.filter((call) => call.path === '/auth/v1/verify').length, 0);
   assert.equal(lastPasswordUpdate, null);
 });
@@ -298,6 +306,63 @@ test('reset-password without any recovery credential is rejected', async () => {
   const body = await res.json();
 
   assert.equal(res.status, 400);
-  assert.equal(body.field, 'token');
+  assert.equal(body.error.details.field, 'token');
   assert.equal(lastPasswordUpdate, null);
+});
+
+test('signup points the confirmation email back at this deployment', async () => {
+  const res = await post('/api/auth/signup', {
+    email: EMAIL,
+    password: 'new-secret-1',
+    displayName: 'Rider',
+  });
+  const body = await res.json();
+
+  assert.equal(res.status, 201);
+  assert.equal(body.requiresEmailConfirmation, true);
+  assert.equal(body.authenticated, false);
+
+  // Without emailRedirectTo, Supabase sends the link to the project's Site URL,
+  // which is often a localhost default the user's browser cannot reach.
+  const signup = calls.find((call) => call.path === '/auth/v1/signup');
+  assert.ok(signup, 'the app created the account with Supabase');
+  const redirectTo = new URLSearchParams(signup.query).get('redirect_to');
+  assert.match(redirectTo, /^http:\/\/127\.0\.0\.1:\d+\/auth\/confirm$/);
+});
+
+test('confirm exchanges the signup token and signs the new user in', async () => {
+  const res = await post('/api/auth/confirm', { tokenHash: 'good-signup-hash' });
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.confirmed, true);
+  assert.equal(body.user.email, EMAIL);
+
+  const cookies = res.headers.getSetCookie();
+  const accessCookie = cookies.find((cookie) => cookie.startsWith('wd_at='));
+  assert.ok(accessCookie, 'confirmation signs the user in with the usual cookie');
+  assert.match(accessCookie, /HttpOnly/i);
+});
+
+test('confirm accepts the implicit-flow session from the link fragment', async () => {
+  const res = await post('/api/auth/confirm', {
+    accessToken: ACCESS_TOKEN,
+    refreshToken: 'refresh-token-1',
+  });
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.confirmed, true);
+  assert.ok(res.headers.getSetCookie().some((cookie) => cookie.startsWith('wd_at=')));
+});
+
+test('confirm rejects an expired confirmation link with a clear message', async () => {
+  verifyOutcome = 'expired';
+  const res = await post('/api/auth/confirm', { tokenHash: 'stale-signup-hash' });
+  const body = await res.json();
+
+  assert.equal(res.status, 400);
+  assert.equal(body.error.code, 'invalid_confirmation_token');
+  assert.match(body.error.message, /invalid or has expired/i);
+  assert.equal(res.headers.getSetCookie().length, 0, 'no session is issued for a bad link');
 });
