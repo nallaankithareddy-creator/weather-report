@@ -231,6 +231,18 @@ test('weather service maps provider auth failures to an actionable error', async
   );
 });
 
+test('accepts OPENWEATHERAPI_KEY as an alias for the provider key', () => {
+  const alias = loadConfig({ OPENWEATHERAPI_KEY: 'alias-key' });
+  assert.equal(alias.openWeather.apiKey, 'alias-key');
+  assert.equal(alias.openWeather.configured, true);
+
+  const canonical = loadConfig({ OPENWEATHER_API_KEY: 'canonical', OPENWEATHERAPI_KEY: 'alias' });
+  assert.equal(canonical.openWeather.apiKey, 'canonical', 'the canonical name wins');
+
+  const blank = loadConfig({ OPENWEATHER_API_KEY: '   ' });
+  assert.equal(blank.openWeather.configured, false, 'blank keys count as missing');
+});
+
 test('weather service reports unknown cities as 404', async () => {
   const config = baseConfig({ OPENWEATHER_API_KEY: 'key' });
   const weather = createWeatherService(config, { fetchImpl: async () => Response.json([]) });
