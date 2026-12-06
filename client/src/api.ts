@@ -75,6 +75,12 @@ export const api = {
 
   logout: () => request<{ authenticated: boolean }>('/api/auth/logout', { method: 'POST' }),
 
+  confirmEmail: (payload: { accessToken?: string; refreshToken?: string; tokenHash?: string }) =>
+    request<{ confirmed: boolean; user: User | null }>('/api/auth/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   forgotPassword: (email: string) =>
     request<{ sent: boolean; delivered?: boolean; message: string; redirectTo?: string | null }>(
       '/api/auth/forgot-password',
