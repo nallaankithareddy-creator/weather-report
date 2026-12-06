@@ -4,21 +4,11 @@ interface FavoritesPanelProps {
   favorites: Favorite[];
   activeKey: string | null;
   loading: boolean;
-  signedIn: boolean;
   onSelect: (favorite: Favorite) => void;
   onRemove: (favorite: Favorite) => void;
-  onSignIn: () => void;
 }
 
-export default function FavoritesPanel({
-  favorites,
-  activeKey,
-  loading,
-  signedIn,
-  onSelect,
-  onRemove,
-  onSignIn,
-}: FavoritesPanelProps) {
+export default function FavoritesPanel({ favorites, activeKey, loading, onSelect, onRemove }: FavoritesPanelProps) {
   return (
     <section className="panel panel--compact" aria-label="Favourite cities">
       <header className="panel__header">
@@ -26,20 +16,13 @@ export default function FavoritesPanel({
         <span className="panel__hint">{favorites.length}/12</span>
       </header>
 
-      {!signedIn ? (
-        <div className="empty">
-          <p>Sign in to save cities and sync them across devices.</p>
-          <button type="button" className="button button--ghost" onClick={onSignIn}>
-            Sign in
-          </button>
-        </div>
-      ) : loading ? (
+      {loading ? (
         <div className="empty">
           <p>Loading favourites…</p>
         </div>
       ) : favorites.length === 0 ? (
         <div className="empty">
-          <p>No favourites yet. Search a city and press “Save”.</p>
+          <p>No favourites yet. Search a city and press “Save” to keep it here.</p>
         </div>
       ) : (
         <ul className="favorites">
