@@ -1,6 +1,8 @@
 import type { UnitSystem, WeatherDashboard } from '../types';
 import { conditionSummary, weatherTheme } from '../lib/theme';
 import {
+  daylightDuration,
+  dewPointCelsius,
   formatLocalTime,
   formatPressure,
   formatTemp,
@@ -72,6 +74,25 @@ const icons = {
       <path d="M4 17h16M8 17a4 4 0 0 1 8 0M12 3v3M12 6l-2.5 2.5M12 6l2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   ),
+  dew: (
+    <svg viewBox="0 0 24 24" width="20" height="20">
+      <path d="M10 4.5c2.4 3 4 5 4 7a4 4 0 0 1-8 0c0-2 1.6-4 4-7z" fill="currentColor" opacity="0.85" />
+      <path d="M18 12.5c1.1 1.4 1.8 2.3 1.8 3.2a1.8 1.8 0 0 1-3.6 0c0-.9.7-1.8 1.8-3.2z" fill="currentColor" opacity="0.55" />
+    </svg>
+  ),
+  rain: (
+    <svg viewBox="0 0 24 24" width="20" height="20">
+      <path d="M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.3 1.6A3.2 3.2 0 0 1 17 14z" fill="currentColor" opacity="0.85" />
+      <path d="M8.5 17l-1 2.5M12.5 17l-1 2.5M16.5 17l-1 2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+    </svg>
+  ),
+  daylight: (
+    <svg viewBox="0 0 24 24" width="20" height="20">
+      <path d="M3 18h18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <path d="M6.5 18a5.5 5.5 0 0 1 11 0" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 4.5v2M5.8 7.8l1.4 1.4M18.2 7.8l-1.4 1.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+    </svg>
+  ),
 };
 
 export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, onToggleFavorite }: CurrentWeatherProps) {
@@ -79,6 +100,19 @@ export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, 
   const { isDay } = current;
   const theme = weatherTheme(current.condition, isDay);
   const updated = new Date(data.fetchedAt);
+
+  const dewPoint = dewPointCelsius(current.temp, current.humidity);
+  const daylight = daylightDuration(current.sunrise, current.sunset);
+  const rainChance = (() => {
+    const today = data.daily[0] as { pop?: number } | undefined;
+    const value = today?.pop;
+    if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value);
+    const hourly = data.hourly
+      .map((item) => (item as { pop?: number }).pop)
+      .filter((pop): pop is number => typeof pop === 'number' && Number.isFinite(pop));
+    return hourly.length ? Math.round(Math.max(...hourly)) : null;
+  })();
+  const comfort = dewPoint === null ? 'Dew point' : dewPoint < 10 ? 'Dry air' : dewPoint < 16 ? 'Comfortable' : dewPoint < 20 ? 'Humid' : 'Muggy';
 
   return (
     <section className={`panel current panel--${theme}`} aria-label="Current weather">
@@ -142,6 +176,24 @@ export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, 
         <Metric label="Pressure" value={formatPressure(current.pressure)} detail="Sea level" icon={icons.pressure} />
         <Metric label="Visibility" value={formatVisibility(current.visibility, units)} detail="Horizontal" icon={icons.visibility} />
         <Metric label="Cloud cover" value={`${Math.round(current.clouds)}%`} detail="Sky" icon={icons.clouds} />
+        <Metric
+          label="Dew point"
+          value={dewPoint === null ? '—' : formatTemp(dewPoint, units)}
+          detail={comfort}
+          icon={icons.dew}
+        />
+        <Metric
+          label="Rain chance"
+          value={rainChance === null ? '—' : `${rainChance}%`}
+          detail="Next hours"
+          icon={icons.rain}
+        />
+        <Metric
+          label="Daylight"
+          value={daylight ?? '—'}
+          detail="Sunrise to sunset"
+          icon={icons.daylight}
+        />
         <Metric
           label="Sun"
           value={formatLocalTime(current.sunrise, location.timezone, units)}
