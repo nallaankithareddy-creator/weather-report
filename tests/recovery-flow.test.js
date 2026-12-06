@@ -16,9 +16,22 @@ import { loadConfig } from '../server/config.js';
  * project and SMTP.
  */
 
-const USER_ID = '11111111-2222-3333-4444-555555555555';
-const EMAIL = 'rider@example.com';
+const USER_ID = '11111111-2222-3333-4444-555555555555';const EMAIL = 'rider@example.com';
 const RATE_LIMITED_EMAIL = 'flood@example.com';
+
+/**
+ * This sandbox runs Node 20, where @supabase/realtime-js refuses to construct a
+ * client unless a WebSocket global exists. The app only uses Auth and PostgREST,
+ * so a placeholder that is never connected is enough to build the client here.
+ * The deployed image runs a newer Node with native WebSocket support.
+ */
+if (typeof globalThis.WebSocket === 'undefined') {
+  globalThis.WebSocket = class {
+    constructor() {
+      throw new Error('Realtime is not used by these tests');
+    }
+  };
+}
 
 function b64url(value) {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
