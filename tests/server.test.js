@@ -83,15 +83,11 @@ test('daily aggregation yields five ordered days with min/max', () => {
 });
 
 test('localDate respects the city timezone offset', () => {
-  const utc = localDate(NOW, 0);
-  const plusTwelve = localDate(NOW, 12 * 3600);
-  assert.notEqual(utc, plusNineHours(utc));
-  assert.ok(plusTwelve >= utc);
+  // NOW is 2023-11-14T22:13:20Z, so a +12h zone is already on the next day.
+  assert.equal(localDate(NOW, 0), '2023-11-14');
+  assert.equal(localDate(NOW, 12 * 3600), '2023-11-15');
+  assert.equal(localDate(NOW, -12 * 3600), '2023-11-14');
 });
-
-function plusNineHours(date) {
-  return new Date(new Date(`${date}T00:00:00Z`).getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-}
 
 test('hourly handles a forecast list shorter than requested', () => {
   const short = { list: forecastPayload().list.slice(0, 2) };
