@@ -214,10 +214,83 @@ export function createSupabaseService(config) {
     if (error) throw translate(error, 'Could not clear your search history.');
   }
 
+  /**
+   * Sends the Supabase password-recovery email (resetPasswordForEmail).
+   * The redirect URL must also be listed in Supabase Auth -> URL Configuration ->
+   * Redirect URLs, otherwise Supabase ignores it and uses the project Site URL.
+   */
+  async function requestPasswordReset({ email, redirectTo }) {
+    requireConfigured();
+    const { error } = await anon.auth.resetPasswordForEmail(
+      email,
+      redirectTo ? { redirectTo } : undefined,
+    );
+    if (error) throw translate(error, 'Could not send the password reset email.');
+    return { sent: true };
+  }
+
+  /** Exchanges a `token_hash` recovery link for a session (newer email templates). */
+  async function verifyRecoveryToken({ tokenHash }) {
+    requireConfigured();
+    const { data, error } = await anon.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+    if (error || !data?.session?.access_token) {
+      throw new ApiError(
+        400,
+        'invalid_recovery_token',
+        'That password reset link is invalid or has expired. Request a new link and try again.',
+      );
+    }
+    return { user: data.user, session: data.session };
+  }
+
+  /** Resolves the account behind a recovery access token before touching it. */
+  async function getUser(accessToken) {
+    requireConfigured();
+    const { data, error } = await clientFor(accessToken).auth.getUser();
+    if (error || !data?.user) {
+      throw new ApiError(
+        401,
+        'invalid_recovery_token',
+        'That password reset link is invalid or has expired. Request a new link and try again.',
+      );
+    }
+    return data.user;
+  }
+
+  /** Supabase Auth updateUser({ password }) — the supported password change path. */
+  async function updatePassword({ accessToken, password }) {
+    requireConfigured();
+    const { data, error } = await clientFor(accessToken).auth.updateUser({ password });
+    if (error) {
+      const message = String(error.message ?? '');
+      const code = String(error.code ?? '');
+      const status = Number(error.status ?? 0);
+      if (status === 401 || code === 'bad_jwt' || /expired|invalid jwt|invalid claim|jwt/i.test(message)) {
+        throw new ApiError(
+          400,
+          'invalid_recovery_token',
+          'That password reset link is invalid or has expired. Request a new link and try again.',
+        );
+      }
+      if (code === 'weak_password' || /weak|at least \d+ characters|password should/i.test(message)) {
+        throw new ApiError(400, 'weak_password', message || 'Choose a stronger password.');
+      }
+      if (code === 'same_password' || /different from the old password|same password/i.test(message)) {
+        throw new ApiError(400, 'same_password', 'Choose a password you have not used before.');
+      }
+      throw translate(error, 'Could not update your password.');
+    }
+    return data.user;
+  }
+
   return {
     configured,
     signUp,
     signIn,
+    requestPasswordReset,
+    verifyRecoveryToken,
+    getUser,
+    updatePassword,
     refreshSession,
     signOut,
     ensureProfile,
