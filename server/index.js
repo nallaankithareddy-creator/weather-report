@@ -115,8 +115,11 @@ export function createApp({ config = loadConfig(), weatherService, supabaseServi
     return res.setHeader('Cache-Control', 'no-cache').sendFile(indexFile);
   });
 
-  app.use((error, _req, res, _next) => {
+  app.use((error, req, res, _next) => {
     if (error instanceof ApiError) {
+      if (error.status >= 500) {
+        console.warn(`[weather] ${req.method} ${req.originalUrl} failed: ${error.code} (${error.status}) ${error.message}`);
+      }
       return res.status(error.status).json(error.toJSON());
     }
     if (error?.type === 'entity.parse.failed') {

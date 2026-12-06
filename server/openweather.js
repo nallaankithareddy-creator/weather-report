@@ -229,6 +229,9 @@ export function createWeatherService(config, { fetchImpl = globalThis.fetch } = 
     }
 
     if (!response.ok) {
+      // Operator diagnostics: the status and a short provider body, never the request URL (it carries the key).
+      const detail = await response.text().catch(() => '');
+      console.warn(`[weather] provider ${path} responded ${response.status}: ${detail.slice(0, 160)}`);
       if (response.status === 401 || response.status === 403) {
         throw upstreamError(
           'The weather service rejected the configured API key. Check OPENWEATHER_API_KEY.',
