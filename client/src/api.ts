@@ -5,6 +5,7 @@ import type {
   HistoryEntry,
   MeResponse,
   Preferences,
+  User,
   WeatherDashboard,
   UnitSystem,
 } from './types';
@@ -73,6 +74,23 @@ export const api = {
     }),
 
   logout: () => request<{ authenticated: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  forgotPassword: (email: string) =>
+    request<{ sent: boolean; delivered?: boolean; message: string; redirectTo?: string | null }>(
+      '/api/auth/forgot-password',
+      { method: 'POST', body: JSON.stringify({ email }) },
+    ),
+
+  resetPassword: (payload: {
+    password: string;
+    accessToken?: string;
+    refreshToken?: string;
+    tokenHash?: string;
+  }) =>
+    request<{ updated: boolean; user: User | null }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   searchCities: (query: string) =>
     request<{ results: CitySuggestion[] }>(`/api/geo/search?q=${encodeURIComponent(query)}`),
