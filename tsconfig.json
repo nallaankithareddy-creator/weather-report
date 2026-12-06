@@ -14,8 +14,7 @@
     "resolveJsonModule": true,
     "types": ["node", "vite/client"],
     "esModuleInterop": true,
-    "noEmit": true,
-    "types": ["vite/client"]
+    "noEmit": true
   },
   "include": ["client/src", "vite.config.ts"]
 }
