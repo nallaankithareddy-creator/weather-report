@@ -232,27 +232,21 @@ test('weather service maps provider auth failures to an actionable error', async
   );
 });
 
-test('OPENWEATHERMAP_API_KEY is the canonical name and wins over legacy spellings', () => {
+test('only OPENWEATHERMAP_API_KEY configures the provider', () => {
   const canonical = loadConfig({ OPENWEATHERMAP_API_KEY: 'canonical-key' });
   assert.equal(canonical.openWeather.apiKey, 'canonical-key');
   assert.equal(canonical.openWeather.configured, true);
   assert.equal(canonical.openWeather.keySource, 'OPENWEATHERMAP_API_KEY');
 
-  const precedence = loadConfig({
-    OPENWEATHERMAP_API_KEY: 'canonical',
-    OPENWEATHER_API_KEY: 'legacy',
-    OPENWEATHERAPI_KEY: 'legacy-nounderscore',
-  });
-  assert.equal(precedence.openWeather.apiKey, 'canonical', 'the canonical name wins');
-  assert.equal(precedence.openWeather.keySource, 'OPENWEATHERMAP_API_KEY');
-
+  // The deprecated spellings are no longer read, so a stale variable cannot
+  // silently keep the provider configured under a different name.
   for (const legacy of ['OPENWEATHER_API_KEY', 'OPENWEATHERAPI_KEY', 'OPENWEATHER_KEY']) {
-    const alias = loadConfig({ [legacy]: 'legacy-key' });
-    assert.equal(alias.openWeather.apiKey, 'legacy-key', `${legacy} still configures the provider`);
-    assert.equal(alias.openWeather.keySource, legacy, 'the source variable is reported');
+    const ignored = loadConfig({ [legacy]: 'legacy-key' });
+    assert.equal(ignored.openWeather.configured, false, `${legacy} is not read`);
+    assert.equal(ignored.openWeather.keySource, null);
   }
 
-  const blank = loadConfig({ OPENWEATHERMAP_API_KEY: '   ', OPENWEATHER_API_KEY: '' });
+  const blank = loadConfig({ OPENWEATHERMAP_API_KEY: '   ' });
   assert.equal(blank.openWeather.configured, false, 'blank keys count as missing');
   assert.equal(blank.openWeather.keySource, null);
 });

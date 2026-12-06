@@ -39,7 +39,7 @@ Set these in **Settings → Environment variables** (they are read by the server
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `OPENWEATHERMAP_API_KEY` | yes | OpenWeatherMap API key used by the backend proxy. This is the canonical name used across the project. `OPENWEATHER_API_KEY`, `OPENWEATHERAPI_KEY` and `OPENWEATHER_KEY` are still read as deprecated fallbacks so an existing deployment keeps working until the variable is renamed. |
+| `OPENWEATHERMAP_API_KEY` | yes | OpenWeatherMap API key used by the backend proxy. This is the only spelling the project reads; set it in Settings → Environment variables. |
 | `SUPABASE_URL` | yes | Supabase project URL (auth + database) |
 | `SUPABASE_ANON_KEY` | yes | Supabase anon key, used on the server only |
 | `PORT` | no | Server port (default `3000`) |
