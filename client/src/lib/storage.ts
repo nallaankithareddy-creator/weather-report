@@ -1,7 +1,5 @@
-import type { Favorite, HistoryEntry, Preferences } from '../types';
+import type { Preferences } from '../types';
 
-const FAVORITES_KEY = 'weather-dashboard:favorites';
-const HISTORY_KEY = 'weather-dashboard:history';
 const PREFERENCES_KEY = 'weather-dashboard:preferences';
 
 function readJson<T>(key: string, fallback: T): T {
@@ -24,22 +22,10 @@ function writeJson(key: string, value: unknown): void {
 }
 
 /**
- * Saved cities, recent searches and preferences live in this browser only.
- * There is no account system, so nothing leaves the device.
+ * Dashboard preferences live in this browser only. There is no account system,
+ * so nothing leaves the device.
  */
 export const localStore = {
-  favorites: (): Favorite[] => {
-    const list = readJson<Favorite[]>(FAVORITES_KEY, []);
-    return Array.isArray(list) ? list.filter((item) => item && typeof item.city_name === 'string') : [];
-  },
-  saveFavorites: (list: Favorite[]): void => writeJson(FAVORITES_KEY, list),
-
-  history: (): HistoryEntry[] => {
-    const list = readJson<HistoryEntry[]>(HISTORY_KEY, []);
-    return Array.isArray(list) ? list.filter((item) => item && typeof item.city_name === 'string') : [];
-  },
-  saveHistory: (list: HistoryEntry[]): void => writeJson(HISTORY_KEY, list),
-
   preferences: (): Preferences | null => {
     const stored = readJson<Preferences | null>(PREFERENCES_KEY, null);
     if (!stored || typeof stored !== 'object') return null;
