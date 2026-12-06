@@ -11,7 +11,7 @@
     "dev": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test server/test/",
+    "test": "node --test --test-force-exit tests/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
