@@ -1,8 +1,7 @@
-import type { Favorite, UnitSystem } from '../types';
+import type { Favorite } from '../types';
 
 interface FavoritesPanelProps {
   favorites: Favorite[];
-  units: UnitSystem;
   activeKey: string | null;
   loading: boolean;
   signedIn: boolean;
@@ -13,7 +12,6 @@ interface FavoritesPanelProps {
 
 export default function FavoritesPanel({
   favorites,
-  units,
   activeKey,
   loading,
   signedIn,

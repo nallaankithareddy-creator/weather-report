@@ -509,7 +509,6 @@ export default function App() {
             />
             <FavoritesPanel
               favorites={favorites}
-              units={units}
               activeKey={activeFavoriteKey}
               loading={favoritesLoading}
               signedIn={Boolean(user)}
