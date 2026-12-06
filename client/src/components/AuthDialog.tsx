@@ -14,7 +14,7 @@ const RESET_CONFIRMATION =
 
 interface AuthDialogProps {
   open: boolean;
-  initialMode: 'login' | 'signup';
+  initialMode: Mode;
   onClose: () => void;
   onAuthenticated: (user: User) => void;
 }
