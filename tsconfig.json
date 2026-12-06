@@ -12,6 +12,7 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
+    "types": ["node", "vite/client"],
     "esModuleInterop": true,
     "noEmit": true,
     "types": ["vite/client"]
