@@ -60,6 +60,34 @@ export interface WeatherLocation {
   timezone: number;
 }
 
+export interface AirQualityPollutants {
+  pm2_5: number | null;
+  pm10: number | null;
+  o3: number | null;
+  no2: number | null;
+  so2: number | null;
+  co: number | null;
+}
+
+/** Live air quality from OpenWeatherMap /data/2.5/air_pollution. */
+export interface AirQuality {
+  /** Provider index, 1 (good) to 5 (very poor). */
+  aqi: number;
+  category: string;
+  advice: string;
+  measuredAt: number | null;
+  pollutants: AirQualityPollutants;
+}
+
+/** An official alert from OpenWeatherMap One Call 3.0. */
+export interface WeatherAlert {
+  event: string;
+  sender: string;
+  start: number | null;
+  end: number | null;
+  description: string;
+}
+
 export interface WeatherDashboard {
   source: string;
   units: 'metric';
@@ -67,6 +95,12 @@ export interface WeatherDashboard {
   current: CurrentWeather;
   hourly: HourlyItem[];
   daily: DailyItem[];
+  /** Null when the air pollution feed is unavailable for this location. */
+  airQuality?: AirQuality | null;
+  /** Null when the extended feed that carries UV does not respond. */
+  uvIndex?: number | null;
+  /** Null = alerts feed unavailable; empty array = no active alerts. */
+  alerts?: WeatherAlert[] | null;
   fetchedAt: string;
   cached?: boolean;
 }
@@ -90,26 +124,6 @@ export interface Preferences {
   default_city: string | null;
   default_lat: number | null;
   default_lon: number | null;
-}
-
-export interface Favorite {
-  id: string;
-  city_name: string;
-  country_code: string;
-  state: string;
-  lat: number;
-  lon: number;
-  created_at: string;
-}
-
-export interface HistoryEntry {
-  id: string;
-  city_name: string;
-  country_code: string;
-  state: string;
-  lat: number | null;
-  lon: number | null;
-  searched_at: string;
 }
 
 export interface MeResponse {
