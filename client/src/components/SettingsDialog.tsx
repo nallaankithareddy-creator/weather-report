@@ -4,7 +4,6 @@ import type { Preferences, UnitSystem } from '../types';
 
 interface SettingsDialogProps {
   open: boolean;
-  signedIn: boolean;
   preferences: Preferences;
   currentPlace: { name: string; lat: number; lon: number } | null;
   saving: boolean;
@@ -15,7 +14,6 @@ interface SettingsDialogProps {
 
 export default function SettingsDialog({
   open,
-  signedIn,
   preferences,
   currentPlace,
   saving,
@@ -83,11 +81,7 @@ export default function SettingsDialog({
           </span>
         </label>
 
-        {!signedIn ? (
-          <p className="notice notice--info">
-            Preferences are saved in this browser. Sign in to store them with your account.
-          </p>
-        ) : null}
+        <p className="notice notice--info">Preferences, favourite cities and history are saved in this browser.</p>
         {error ? <p className="notice notice--error" role="alert">{error}</p> : null}
 
         <div className="form__actions">
