@@ -61,13 +61,14 @@ export function createSupabaseService(config) {
     );
   }
 
-  async function signUp({ email, password, displayName }) {
+  async function signUp({ email, password, displayName, emailRedirectTo }) {
     requireConfigured();
-    const { data, error } = await anon.auth.signUp({
-      email,
-      password,
-      options: { data: { display_name: displayName || null } },
-    });
+    const options = { data: { display_name: displayName || null } };
+    // Without an explicit target Supabase sends the confirmation link to the
+    // project's Site URL, which is often a localhost default that the user's
+    // browser cannot reach.
+    if (emailRedirectTo) options.emailRedirectTo = emailRedirectTo;
+    const { data, error } = await anon.auth.signUp({ email, password, options });
     if (error) throw translate(error, 'Could not create your account.');
     return { user: data.user, session: data.session };
   }
@@ -243,6 +244,20 @@ export function createSupabaseService(config) {
     return { user: data.user, session: data.session };
   }
 
+  /** Exchanges a signup confirmation link (`token_hash`) for a session. */
+  async function verifyEmailToken({ tokenHash }) {
+    requireConfigured();
+    const { data, error } = await anon.auth.verifyOtp({ token_hash: tokenHash, type: 'signup' });
+    if (error || !data?.session?.access_token) {
+      throw new ApiError(
+        400,
+        'invalid_confirmation_token',
+        'That confirmation link is invalid or has expired. Sign in to send yourself a new one.',
+      );
+    }
+    return { user: data.user, session: data.session };
+  }
+
   /** Resolves the account behind a recovery access token before touching it. */
   async function getUser(accessToken) {
     requireConfigured();
@@ -289,6 +304,7 @@ export function createSupabaseService(config) {
     signIn,
     requestPasswordReset,
     verifyRecoveryToken,
+    verifyEmailToken,
     getUser,
     updatePassword,
     refreshSession,
