@@ -198,6 +198,31 @@ test('weather service proxies provider data, caches it, and never leaks the key'
     }
     if (parsed.pathname === '/data/2.5/weather') return Response.json(currentPayload());
     if (parsed.pathname === '/data/2.5/forecast') return Response.json(forecastPayload());
+    if (parsed.pathname === '/data/2.5/air_pollution') {
+      return Response.json({
+        list: [
+          {
+            dt: 1_700_000_000,
+            main: { aqi: 3 },
+            components: { pm2_5: 12.5, pm10: 20.1, o3: 60.2, no2: 8.4, so2: 2.1, co: 210.5 },
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/data/3.0/onecall') {
+      return Response.json({
+        current: { uvi: 6.2 },
+        alerts: [
+          {
+            event: 'Yellow warning of wind',
+            sender_name: 'Met Office',
+            start: 1_700_000_000,
+            end: 1_700_003_600,
+            description: 'Strong winds may disrupt travel.',
+          },
+        ],
+      });
+    }
     return new Response('not found', { status: 404 });
   };
 
@@ -209,13 +234,61 @@ test('weather service proxies provider data, caches it, and never leaks the key'
   assert.equal(first.cached, false);
   assert.equal(first.current.temp, 12.3);
   assert.equal(first.daily.length, 5);
+  assert.equal(first.airQuality.category, 'Moderate', 'AQI 3 maps to the provider\'s Moderate band');
+  assert.equal(first.airQuality.pollutants.pm2_5, 12.5);
+  assert.equal(first.uvIndex, 6.2, 'UV index comes from the One Call feed');
+  assert.equal(first.alerts.length, 1);
+  assert.equal(first.alerts[0].event, 'Yellow warning of wind');
 
   const second = await weather.getWeather({ city: 'London' });
   assert.equal(second.cached, true, 'second call should be served from cache');
-  assert.equal(seen.length, 3, 'geocode + 2 provider calls only once');
+  assert.equal(seen.length, 5, 'geocode + 4 provider calls happen only once');
 
   assert.ok(seen.every((url) => url.includes('appid=test-key-value')), 'key sent to the provider');
   assert.ok(!JSON.stringify(first).includes('test-key-value'), 'key is never part of the payload');
+});
+
+test('optional air quality and alert feeds degrade honestly instead of breaking the forecast', async () => {
+  const fetchImpl = async (url) => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === '/geo/1.0/direct') {
+      return Response.json([{ name: 'London', country: 'GB', state: 'England', lat: 51.5072, lon: -0.1276 }]);
+    }
+    if (parsed.pathname === '/data/2.5/weather') return Response.json(currentPayload());
+    if (parsed.pathname === '/data/2.5/forecast') return Response.json(forecastPayload());
+    // Air quality and One Call unavailable (for example One Call 3.0 without a
+    // subscription): the dashboard must still render with null, not invented data.
+    return new Response('not found', { status: 404 });
+  };
+
+  const config = baseConfig({ OPENWEATHERMAP_API_KEY: 'test-key-value' });
+  const weather = createWeatherService(config, { fetchImpl });
+  const data = await weather.getWeather({ city: 'London' });
+
+  assert.equal(data.current.temp, 12.3, 'core forecast still works');
+  assert.equal(data.airQuality, null);
+  assert.equal(data.uvIndex, null);
+  assert.equal(data.alerts, null, 'null means the feed is unavailable');
+});
+
+test('an empty One Call response means no alerts, which differs from unavailable', async () => {
+  const fetchImpl = async (url) => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === '/geo/1.0/direct') {
+      return Response.json([{ name: 'London', country: 'GB', state: 'England', lat: 51.5072, lon: -0.1276 }]);
+    }
+    if (parsed.pathname === '/data/2.5/weather') return Response.json(currentPayload());
+    if (parsed.pathname === '/data/2.5/forecast') return Response.json(forecastPayload());
+    if (parsed.pathname === '/data/3.0/onecall') return Response.json({ current: { uvi: 0 }, alerts: [] });
+    return new Response('not found', { status: 404 });
+  };
+
+  const config = baseConfig({ OPENWEATHERMAP_API_KEY: 'test-key-value' });
+  const weather = createWeatherService(config, { fetchImpl });
+  const data = await weather.getWeather({ city: 'London' });
+
+  assert.deepEqual(data.alerts, [], 'no active alerts is an empty list');
+  assert.equal(data.uvIndex, 0, 'a zero UV index is real data, not missing data');
 });
 
 test('weather service maps provider auth failures to an actionable error', async () => {
