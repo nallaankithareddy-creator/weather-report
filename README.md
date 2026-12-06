@@ -109,3 +109,44 @@ variables at runtime, never baked into the image.
 
 Data provided by [OpenWeatherMap](https://openweathermap.org/). Weather data is cached
 server-side for 10 minutes by default to stay within provider quotas.
+
+## Password recovery (Forgot / Reset password)
+
+Sign-in has a **Forgot password?** link that opens a reset request form. The
+request is validated server-side and forwarded to Supabase Auth
+(`resetPasswordForEmail`), so the browser never holds a provider key.
+
+- `POST /api/auth/forgot-password` `{ email }` → always the same generic
+  confirmation, whether or not the address has an account (`202` + `delivered: false`
+  when Supabase declines to send).
+- The email link returns to `<app origin>/reset-password`, which asks for a new
+  password (min 8 chars, must match) and calls
+  `POST /api/auth/reset-password`, which verifies the recovery token and applies
+  `updateUser({ password })` server-side before signing the user in with the
+  usual httpOnly session cookies.
+- Expired or already-used links, missing tokens, rate limits and network errors
+  each get their own clear message on the page.
+
+### Supabase dashboard configuration (required for real emails)
+
+1. **Authentication → URL Configuration**
+   - *Site URL*: your deployed app origin, e.g. `https://<your-app>.dev.ap-jt.com`
+   - *Redirect URLs*: add `https://<your-app>.dev.ap-jt.com/reset-password`
+     (and `http://localhost:3000/reset-password` for local work). Supabase
+     ignores a `redirectTo` that is not on this allow list and falls back to the
+     Site URL.
+2. **Authentication → Emails**
+   - Supabase's built-in email service is rate limited and meant for testing; for
+     production password-reset delivery configure **custom SMTP** (host, port,
+     465/587, user, password, sender address). Without working SMTP the request
+     endpoint still answers with the generic confirmation but no email arrives.
+   - Keep the **Reset Password** template containing
+     `{{ .ConfirmationURL }}` so the link includes the recovery token. If you use
+     the newer template style with `{{ .TokenHash }}`, build the link as
+     `<app origin>/reset-password?token_hash={{ .TokenHash }}&type=recovery` —
+     the page supports both shapes.
+3. Set `PUBLIC_APP_URL` (Settings → Environment variables) to the deployed origin
+   so the reset link points at the right host behind any proxy.
+
+No secret values are needed in the browser: `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+and `OPENWEATHERMAP_API_KEY` stay in server-side Settings only.
