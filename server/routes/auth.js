@@ -233,7 +233,11 @@ export function createAuthRouter({ config, supabase }) {
       const token = accessToken || session?.access_token || '';
       if (!token) throw badRequest(RECOVERY_INVALID_MESSAGE, { field: 'token' });
 
-      const user = await supabase.updatePassword({ accessToken: token, password });
+      const user = await supabase.updatePassword({
+        accessToken: token,
+        refreshToken: refreshToken || session?.refresh_token || '',
+        password,
+      });
 
       // Sign the user in with the fresh recovery session (same httpOnly cookie
       // scheme as login) so they land on the dashboard already authenticated.
