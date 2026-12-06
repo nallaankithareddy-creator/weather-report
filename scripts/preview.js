@@ -3,7 +3,7 @@
  *
  * Boots a small stand-in for the OpenWeatherMap endpoints and then the real
  * Express app, so the whole dashboard (search, current conditions, hourly and
- * 5-day forecast, favourites UI, auth prompts) can be exercised in a browser
+ * 5-day forecast, insight panels) can be exercised in a browser
  * before OPENWEATHERMAP_API_KEY / Supabase are configured.
  *
  *   node scripts/preview.js            # http://0.0.0.0:3000 (open the printed port)
@@ -60,6 +60,39 @@ function forecastPayload(city) {
   return { list, city: { name: city.name, timezone: city.timezone, country: city.country } };
 }
 
+function airPollutionPayload(city) {
+  return {
+    coord: { lat: city.lat, lon: city.lon },
+    list: [
+      {
+        dt: Math.floor(Date.now() / 1000),
+        main: { aqi: 2 },
+        components: { co: 232.1, no: 0.4, no2: 9.8, o3: 68.4, so2: 3.2, pm2_5: 8.6, pm10: 14.2, nh3: 1.1 },
+      },
+    ],
+  };
+}
+
+function oneCallPayload(city) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    lat: city.lat,
+    lon: city.lon,
+    timezone: 'UTC',
+    current: { dt: now, uvi: 4.6, temp: 21.4, humidity: 63 },
+    alerts: [
+      {
+        sender_name: 'Met Office',
+        event: 'Yellow warning of wind',
+        start: now + 3600,
+        end: now + 8 * 3600,
+        description:
+          'A spell of strong winds may bring some disruption to travel and outdoor activities. Expect gusty conditions on exposed routes.',
+      },
+    ],
+  };
+}
+
 const provider = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://0.0.0.0:${PROVIDER_PORT}`);
   const send = (status, body) => {
@@ -85,6 +118,8 @@ const provider = http.createServer((req, res) => {
 
   if (url.pathname === '/data/2.5/weather') return send(200, currentPayload(city));
   if (url.pathname === '/data/2.5/forecast') return send(200, forecastPayload(city));
+  if (url.pathname === '/data/2.5/air_pollution') return send(200, airPollutionPayload(city));
+  if (url.pathname === '/data/3.0/onecall') return send(200, oneCallPayload(city));
   return send(404, { cod: '404', message: 'not found' });
 });
 
