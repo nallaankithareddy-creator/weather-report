@@ -5,6 +5,7 @@ import { createApp } from '../server/index.js';
 import { loadConfig } from '../server/config.js';
 import { buildDashboard, buildDaily, buildHourly, localDate } from '../server/openweather.js';
 import { createWeatherService } from '../server/openweather.js';
+import { ApiError } from '../server/errors.js';
 
 const NOW = 1_700_000_000; // fixed UNIX seconds
 const TZ = 0; // UTC for deterministic assertions
@@ -262,4 +263,197 @@ test('weather service reports unknown cities as 404', async () => {
       return true;
     },
   );
+});
+
+
+// --- Password recovery -------------------------------------------------------
+// Supabase Auth is replaced with a stub so these tests describe this app's
+// contract (generic responses, token handling, cookies) without any network.
+
+function stubSupabase(overrides = {}) {
+  const calls = { reset: [], verify: [], update: [] };
+  return {
+    calls,
+    configured: true,
+    async requestPasswordReset(payload) {
+      calls.reset.push(payload);
+      if (overrides.resetError) throw overrides.resetError;
+      return { sent: true };
+    },
+    async verifyRecoveryToken({ tokenHash }) {
+      calls.verify.push(tokenHash);
+      if (overrides.verifyError) throw overrides.verifyError;
+      return {
+        user: { id: 'user-1' },
+        session: { access_token: 'recovered-access', refresh_token: 'recovered-refresh', expires_in: 3600 },
+      };
+    },
+    async refreshSession() {
+      return null;
+    },
+    async updatePassword(payload) {
+      calls.update.push(payload);
+      if (overrides.updateError) throw overrides.updateError;
+      return { id: 'user-1', email: 'user@example.com', user_metadata: { display_name: 'Sam' } };
+    },
+    async signUp() {
+      throw new Error('signUp is not used by these tests');
+    },
+    async signIn() {
+      throw new Error('signIn is not used by these tests');
+    },
+    async signOut() {},
+    async ensureProfile() {},
+  };
+}
+
+function postJson(base, path, payload) {
+  return fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+test('POST /api/auth/forgot-password validates the email before calling Supabase', async () => {
+  const supabase = stubSupabase();
+  const { server, base } = await startServer(createApp({ config: baseConfig(), supabaseService: supabase }));
+  try {
+    const response = await postJson(base, '/api/auth/forgot-password', { email: 'not-an-email' });
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.equal(body.error.code, 'bad_request');
+    assert.equal(body.error.details.field, 'email');
+    assert.equal(supabase.calls.reset.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/auth/forgot-password requests a reset email that returns to /reset-password', async () => {
+  const supabase = stubSupabase();
+  const config = baseConfig({ PUBLIC_APP_URL: 'https://weather.example.com/' });
+  const { server, base } = await startServer(createApp({ config, supabaseService: supabase }));
+  try {
+    const response = await postJson(base, '/api/auth/forgot-password', { email: ' User@Example.com ' });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.sent, true);
+    assert.equal(body.delivered, true);
+    assert.match(body.message, /If an account exists/);
+    assert.equal(body.redirectTo, 'https://weather.example.com/reset-password');
+    assert.deepEqual(supabase.calls.reset, [
+      { email: 'user@example.com', redirectTo: 'https://weather.example.com/reset-password' },
+    ]);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/auth/forgot-password gives the same message for unknown addresses', async () => {
+  const known = stubSupabase();
+  const unknown = stubSupabase({ resetError: new ApiError(400, 'user_not_found', 'User not found') });
+  const okServer = await startServer(createApp({ config: baseConfig(), supabaseService: known }));
+  const unknownServer = await startServer(createApp({ config: baseConfig(), supabaseService: unknown }));
+  try {
+    const okResponse = await postJson(okServer.base, '/api/auth/forgot-password', { email: 'person@example.com' });
+    const unknownResponse = await postJson(unknownServer.base, '/api/auth/forgot-password', {
+      email: 'person@example.com',
+    });
+    assert.equal(okResponse.status, 200);
+    assert.equal(unknownResponse.status, 202);
+    const okBody = await okResponse.json();
+    const unknownBody = await unknownResponse.json();
+    assert.equal(okBody.message, unknownBody.message);
+    assert.equal(unknownBody.sent, true);
+    assert.equal(unknownBody.delivered, false);
+  } finally {
+    okServer.server.close();
+    unknownServer.server.close();
+  }
+});
+
+test('POST /api/auth/forgot-password reports email delivery problems without leaking accounts', async () => {
+  const noEmail = stubSupabase({
+    resetError: new ApiError(400, 'email_provider_disabled', 'Email logins are disabled'),
+  });
+  const limited = stubSupabase({
+    resetError: new ApiError(429, 'over_email_send_rate_limit', 'Email rate limit exceeded'),
+  });
+  const emailServer = await startServer(createApp({ config: baseConfig(), supabaseService: noEmail }));
+  const limitServer = await startServer(createApp({ config: baseConfig(), supabaseService: limited }));
+  try {
+    const emailResponse = await postJson(emailServer.base, '/api/auth/forgot-password', { email: 'a@example.com' });
+    assert.equal(emailResponse.status, 503);
+    const emailBody = await emailResponse.json();
+    assert.equal(emailBody.error.code, 'email_not_configured');
+    assert.match(emailBody.error.message, /Supabase/i);
+
+    const limitResponse = await postJson(limitServer.base, '/api/auth/forgot-password', { email: 'a@example.com' });
+    assert.equal(limitResponse.status, 429);
+    assert.equal((await limitResponse.json()).error.code, 'reset_rate_limited');
+  } finally {
+    emailServer.server.close();
+    limitServer.server.close();
+  }
+});
+
+test('POST /api/auth/reset-password requires a valid password and a recovery token', async () => {
+  const supabase = stubSupabase();
+  const { server, base } = await startServer(createApp({ config: baseConfig(), supabaseService: supabase }));
+  try {
+    const short = await postJson(base, '/api/auth/reset-password', { password: 'short', tokenHash: 'hash' });
+    assert.equal(short.status, 400);
+    assert.equal((await short.json()).error.details.field, 'password');
+
+    const noToken = await postJson(base, '/api/auth/reset-password', { password: 'long-enough-pass' });
+    assert.equal(noToken.status, 400);
+    const noTokenBody = await noToken.json();
+    assert.equal(noTokenBody.error.details.field, 'token');
+    assert.match(noTokenBody.error.message, /expired/i);
+    assert.equal(supabase.calls.update.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/auth/reset-password verifies the link, updates the password and signs the user in', async () => {
+  const supabase = stubSupabase();
+  const { server, base } = await startServer(createApp({ config: baseConfig(), supabaseService: supabase }));
+  try {
+    const response = await postJson(base, '/api/auth/reset-password', {
+      password: 'brand-new-pass',
+      tokenHash: 'recovery-hash',
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.updated, true);
+    assert.equal(body.user.email, 'user@example.com');
+    assert.deepEqual(supabase.calls.verify, ['recovery-hash']);
+    assert.deepEqual(supabase.calls.update, [{ accessToken: 'recovered-access', password: 'brand-new-pass' }]);
+    const cookie = response.headers.get('set-cookie') ?? '';
+    assert.match(cookie, /wd_at=/);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/auth/reset-password surfaces expired links as a clear 400', async () => {
+  const supabase = stubSupabase({
+    verifyError: new ApiError(400, 'invalid_recovery_token', 'That password reset link is invalid or has expired. Request a new link and try again.'),
+  });
+  const { server, base } = await startServer(createApp({ config: baseConfig(), supabaseService: supabase }));
+  try {
+    const response = await postJson(base, '/api/auth/reset-password', {
+      password: 'brand-new-pass',
+      tokenHash: 'stale-hash',
+    });
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.equal(body.error.code, 'invalid_recovery_token');
+    assert.match(body.error.message, /expired/i);
+    assert.equal(supabase.calls.update.length, 0);
+  } finally {
+    server.close();
+  }
 });
