@@ -29,6 +29,68 @@ function normalizeCondition(weather) {
   };
 }
 
+// OpenWeatherMap reports air quality on a 1-5 index; the wording below mirrors
+// the provider's own bands so the dashboard never invents a category.
+const AQI_LEVELS = [
+  null,
+  { category: 'Good', advice: 'Air quality is good. Outdoor activity is safe for everyone.' },
+  { category: 'Fair', advice: 'Air quality is acceptable. Very sensitive people may notice mild effects.' },
+  { category: 'Moderate', advice: 'Sensitive groups should shorten long or intense outdoor exertion.' },
+  { category: 'Poor', advice: 'Limit prolonged outdoor exertion. Sensitive groups should stay indoors where possible.' },
+  { category: 'Very poor', advice: 'Avoid outdoor exertion. Keep windows closed and use filtration if you have it.' },
+];
+
+/** Map an OpenWeatherMap /data/2.5/air_pollution payload, or null when unusable. */
+export function mapAirQuality(payload) {
+  const entry = Array.isArray(payload?.list) ? payload.list[0] : null;
+  const aqi = Math.round(Number(entry?.main?.aqi));
+  const level = Number.isFinite(aqi) && aqi >= 1 && aqi <= 5 ? AQI_LEVELS[aqi] : null;
+  if (!level) return null;
+  const components = entry?.components ?? {};
+  const pollutant = (value) => round(typeof value === 'number' ? value : null);
+  return {
+    aqi,
+    category: level.category,
+    advice: level.advice,
+    measuredAt: Number(entry?.dt) || null,
+    pollutants: {
+      pm2_5: pollutant(components.pm2_5),
+      pm10: pollutant(components.pm10),
+      o3: pollutant(components.o3),
+      no2: pollutant(components.no2),
+      so2: pollutant(components.so2),
+      co: pollutant(components.co),
+    },
+  };
+}
+
+/** UV index from a One Call 3.0 payload, or null when that feed is unavailable. */
+export function mapUvIndex(payload) {
+  const value = Number(payload?.current?.uvi);
+  return Number.isFinite(value) ? round(value) : null;
+}
+
+/**
+ * Official alerts from One Call 3.0.
+ *
+ * Returns null when the feed could not be fetched at all (the UI then says the
+ * data is unavailable) and an empty array when the provider reports no active
+ * alerts — the two cases are deliberately different.
+ */
+export function mapAlerts(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const list = Array.isArray(payload.alerts) ? payload.alerts : [];
+  return list
+    .filter((item) => item && (item.event || item.description))
+    .map((item) => ({
+      event: String(item.event ?? 'Weather alert'),
+      sender: String(item.sender_name ?? ''),
+      start: Number(item.start) || null,
+      end: Number(item.end) || null,
+      description: String(item.description ?? ''),
+    }));
+}
+
 /** Map an OpenWeatherMap /data/2.5/weather payload. */
 export function mapCurrentWeather(payload) {
   if (!payload || typeof payload !== 'object' || !payload.main) {
@@ -176,7 +238,7 @@ export function buildDaily(current, forecast, days = 5) {
     });
 }
 
-export function buildDashboard(currentPayload, forecastPayload, requested = {}) {
+export function buildDashboard(currentPayload, forecastPayload, requested = {}, extras = {}) {
   const current = mapCurrentWeather(currentPayload);
   const timezone = current.timezone;
   const location = {
@@ -195,6 +257,12 @@ export function buildDashboard(currentPayload, forecastPayload, requested = {}) 
     current,
     hourly: buildHourly(current, forecastPayload),
     daily: buildDaily(current, forecastPayload),
+    // Optional live layers. Each is null when its provider feed is unavailable
+    // (for example One Call 3.0 without a subscription) so the dashboard can
+    // show an honest "unavailable" state instead of inventing values.
+    airQuality: mapAirQuality(extras.airQualityPayload),
+    uvIndex: mapUvIndex(extras.oneCallPayload),
+    alerts: mapAlerts(extras.oneCallPayload),
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -298,18 +366,31 @@ export function createWeatherService(config, { fetchImpl = globalThis.fetch } = 
     const cached = weatherCache.get(cacheKey);
     if (cached) return { ...cached, cached: true };
 
-    const [currentPayload, forecastPayload] = await Promise.all([
+    const [currentPayload, forecastPayload, airQualityPayload, oneCallPayload] = await Promise.all([
       callProvider('/data/2.5/weather', { lat: location.lat, lon: location.lon, units: 'metric' }),
       callProvider('/data/2.5/forecast', { lat: location.lat, lon: location.lon, units: 'metric' }),
+      // Optional layers: a failure here must never break the core forecast.
+      callProvider('/data/2.5/air_pollution', { lat: location.lat, lon: location.lon }).catch(() => null),
+      callProvider('/data/3.0/onecall', {
+        lat: location.lat,
+        lon: location.lon,
+        units: 'metric',
+        exclude: 'minutely,hourly,daily',
+      }).catch(() => null),
     ]);
 
-    const dashboard = buildDashboard(currentPayload, forecastPayload, {
-      name: location.name,
-      country: location.country,
-      state: location.state,
-      lat: location.lat,
-      lon: location.lon,
-    });
+    const dashboard = buildDashboard(
+      currentPayload,
+      forecastPayload,
+      {
+        name: location.name,
+        country: location.country,
+        state: location.state,
+        lat: location.lat,
+        lon: location.lon,
+      },
+      { airQualityPayload, oneCallPayload },
+    );
 
     weatherCache.set(cacheKey, dashboard);
     return { ...dashboard, cached: false };
