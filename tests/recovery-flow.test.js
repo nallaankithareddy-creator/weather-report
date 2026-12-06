@@ -242,7 +242,7 @@ test('reset-password exchanges the token, updates the password and signs the use
   });
   const body = await res.json();
 
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, `unexpected response: ${JSON.stringify(body)}`);
   assert.equal(body.updated, true);
 
   // The token was verified as a recovery OTP...
