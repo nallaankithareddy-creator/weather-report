@@ -81,7 +81,7 @@ export default function SettingsDialog({
           </span>
         </label>
 
-        <p className="notice notice--info">Preferences, favourite cities and history are saved in this browser.</p>
+        <p className="notice notice--info">Preferences are saved in this browser.</p>
         {error ? <p className="notice notice--error" role="alert">{error}</p> : null}
 
         <div className="form__actions">
