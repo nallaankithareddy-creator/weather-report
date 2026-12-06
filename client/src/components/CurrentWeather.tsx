@@ -15,9 +15,6 @@ import WeatherIcon from './WeatherIcon';
 interface CurrentWeatherProps {
   data: WeatherDashboard;
   units: UnitSystem;
-  isFavorite: boolean;
-  favoriteBusy: boolean;
-  onToggleFavorite: () => void;
 }
 
 function Metric({ label, value, detail, icon }: { label: string; value: string; detail?: string; icon: JSX.Element }) {
@@ -95,7 +92,7 @@ const icons = {
   ),
 };
 
-export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, onToggleFavorite }: CurrentWeatherProps) {
+export default function CurrentWeather({ data, units }: CurrentWeatherProps) {
   const { location, current } = data;
   const { isDay } = current;
   const theme = weatherTheme(current.condition, isDay);
@@ -125,25 +122,6 @@ export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, 
             {formatLocalTime(current.dt, location.timezone, units)}
           </p>
         </div>
-        <button
-          type="button"
-          className={`favorite-toggle${isFavorite ? ' is-active' : ''}`}
-          onClick={onToggleFavorite}
-          disabled={favoriteBusy}
-          aria-pressed={isFavorite}
-          title={isFavorite ? 'Remove from favourites' : 'Save to favourites'}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path
-              d="M12 3.5l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 10l6.1-.9z"
-              fill={isFavorite ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span>{isFavorite ? 'Saved' : 'Save'}</span>
-        </button>
       </div>
 
       <div className="current__hero">
