@@ -79,7 +79,13 @@ export function createApp({ config = loadConfig(), weatherService, supabaseServi
     res.json({
       ok: true,
       service: 'weather-dashboard',
-      weather: { provider: 'openweathermap', configured: config.openWeather.configured },
+      weather: {
+        provider: 'openweathermap',
+        configured: config.openWeather.configured,
+        // Name of the environment variable that supplied the key (never the
+        // value), so a misnamed setting shows up in one request.
+        keySource: config.openWeather.keySource ?? null,
+      },
       auth: { provider: 'supabase', configured: supabase.configured },
       time: new Date().toISOString(),
     });

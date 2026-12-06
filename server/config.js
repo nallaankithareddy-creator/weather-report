@@ -4,12 +4,24 @@
  * Every secret is read from the server environment only. Nothing in this file
  * is ever bundled into the browser build.
  */
+// Canonical name for the provider key: OPENWEATHERMAP_API_KEY. Every file in this
+// project refers to it by that name. The older spellings listed after it are a
+// transition shim only, so a key already saved under another name keeps working
+// until it is renamed in Settings -> Environment variables; delete them once the
+// rename is complete.
+const OPENWEATHER_KEY_NAMES = [
+  'OPENWEATHERMAP_API_KEY',
+  'OPENWEATHER_API_KEY',
+  'OPENWEATHERAPI_KEY',
+  'OPENWEATHER_KEY',
+];
+
 export function loadConfig(env = process.env) {
-  // Accept the common dashboard spellings of the key so a variable saved as
-  // OPENWEATHERAPI_KEY (no underscore) still configures the provider.
-  const openWeatherKey = (
-    env.OPENWEATHER_API_KEY ?? env.OPENWEATHERAPI_KEY ?? env.OPENWEATHER_KEY ?? ''
-  ).trim();
+  // Which variable actually supplied the key (name only, never the value), so a
+  // misnamed setting is visible in /api/health instead of failing silently.
+  const openWeatherKeyName =
+    OPENWEATHER_KEY_NAMES.find((name) => (env[name] ?? '').trim() !== '') ?? null;
+  const openWeatherKey = openWeatherKeyName ? env[openWeatherKeyName].trim() : '';
   const supabaseUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const supabaseKey = (env.SUPABASE_ANON_KEY ?? env.SUPABASE_PUBLISHABLE_KEY ?? '').trim();
   const nodeEnv = env.NODE_ENV ?? 'development';
@@ -21,6 +33,7 @@ export function loadConfig(env = process.env) {
     openWeather: {
       apiKey: openWeatherKey,
       configured: Boolean(openWeatherKey),
+      keySource: openWeatherKeyName,
       baseUrl: (env.OPENWEATHER_BASE_URL ?? 'https://api.openweathermap.org').replace(/\/+$/, ''),
       timeoutMs: Number(env.OPENWEATHER_TIMEOUT_MS ?? 8000),
       cacheTtlMs: Number(env.OPENWEATHER_CACHE_TTL_MS ?? 10 * 60 * 1000),

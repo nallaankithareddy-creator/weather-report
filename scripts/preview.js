@@ -4,13 +4,13 @@
  * Boots a small stand-in for the OpenWeatherMap endpoints and then the real
  * Express app, so the whole dashboard (search, current conditions, hourly and
  * 5-day forecast, favourites UI, auth prompts) can be exercised in a browser
- * before OPENWEATHER_API_KEY / Supabase are configured.
+ * before OPENWEATHERMAP_API_KEY / Supabase are configured.
  *
  *   node scripts/preview.js            # http://0.0.0.0:3000 (open the printed port)
  *   PORT=4000 node scripts/preview.js
  *
  * It is a development helper only; production uses the real provider through
- * OPENWEATHER_API_KEY and never loads this file.
+ * OPENWEATHERMAP_API_KEY and never loads this file.
  */
 import http from 'node:http';
 import { createApp } from '../server/index.js';

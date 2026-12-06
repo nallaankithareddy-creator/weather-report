@@ -207,7 +207,7 @@ export function createWeatherService(config, { fetchImpl = globalThis.fetch } = 
   async function callProvider(path, params) {
     if (!apiKey) {
       throw notConfigured(
-        'The weather service is not configured on the server yet. Add OPENWEATHER_API_KEY to the app settings.',
+        'The weather service is not configured on the server yet. Add OPENWEATHERMAP_API_KEY to the app settings.',
       );
     }
     const url = new URL(`${baseUrl}${path}`);
@@ -234,7 +234,7 @@ export function createWeatherService(config, { fetchImpl = globalThis.fetch } = 
       console.warn(`[weather] provider ${path} responded ${response.status}: ${detail.slice(0, 160)}`);
       if (response.status === 401 || response.status === 403) {
         throw upstreamError(
-          'The weather service rejected the configured API key. Check OPENWEATHER_API_KEY.',
+          'The weather service rejected the configured API key. Check OPENWEATHERMAP_API_KEY.',
           'provider_auth_failed',
         );
       }
