@@ -6,7 +6,7 @@
  * 5-day forecast, favourites UI, auth prompts) can be exercised in a browser
  * before OPENWEATHER_API_KEY / Supabase are configured.
  *
- *   node scripts/preview.js            # http://127.0.0.1:3000
+ *   node scripts/preview.js            # http://0.0.0.0:3000 (open the printed port)
  *   PORT=4000 node scripts/preview.js
  *
  * It is a development helper only; production uses the real provider through
@@ -61,7 +61,7 @@ function forecastPayload(city) {
 }
 
 const provider = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PROVIDER_PORT}`);
+  const url = new URL(req.url ?? '/', `http://0.0.0.0:${PROVIDER_PORT}`);
   const send = (status, body) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -88,7 +88,8 @@ const provider = http.createServer((req, res) => {
   return send(404, { cod: '404', message: 'not found' });
 });
 
-await new Promise((resolve) => provider.listen(PROVIDER_PORT, '127.0.0.1', resolve));
+// Both listeners bind 0.0.0.0 so the same script also works inside a container.
+await new Promise((resolve) => provider.listen(PROVIDER_PORT, '0.0.0.0', resolve));
 
 const app = createApp({
   config: {
@@ -98,7 +99,7 @@ const app = createApp({
     openWeather: {
       apiKey: 'preview-placeholder',
       configured: true,
-      baseUrl: `http://127.0.0.1:${PROVIDER_PORT}`,
+      baseUrl: `http://0.0.0.0:${PROVIDER_PORT}`,
       timeoutMs: 8000,
       cacheTtlMs: 60_000,
     },
@@ -109,5 +110,5 @@ const app = createApp({
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Preview ready on http://127.0.0.1:${PORT} (mock weather provider on ${PROVIDER_PORT})`);
+  console.log(`Preview ready on port ${PORT} (mock weather provider on ${PROVIDER_PORT})`);
 });
