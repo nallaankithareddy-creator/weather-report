@@ -73,9 +73,12 @@ export function umbrellaAdvice(data: WeatherDashboard): AdviceItem | null {
   const wetNow = /rain|drizzle|thunderstorm/i.test(main);
   const snowNow = /snow/i.test(main);
 
+  // The server returns daily probability as 0-100 and hourly as 0-1, so both
+  // are normalised to a 0-1 fraction before taking the peak.
+  const asFraction = (value: number) => (value > 1 ? value / 100 : value);
   const pops = [
-    ...(isNum(data.daily?.[0]?.pop) ? [data.daily[0].pop] : []),
-    ...(data.hourly ?? []).map((hour) => hour.pop).filter(isNum),
+    ...(isNum(data.daily?.[0]?.pop) ? [asFraction(data.daily[0].pop)] : []),
+    ...(data.hourly ?? []).map((hour) => hour.pop).filter(isNum).map(asFraction),
   ];
   const peak = pops.length ? Math.max(...pops) : null;
 
