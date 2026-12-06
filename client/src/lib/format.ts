@@ -29,6 +29,29 @@ export function formatVisibility(meters: number | null | undefined, units: UnitS
   return `${km >= 10 ? Math.round(km) : km.toFixed(1)} km`;
 }
 
+export function dewPointCelsius(tempC: number | null | undefined, humidity: number | null | undefined): number | null {
+  if (typeof tempC !== 'number' || !Number.isFinite(tempC)) return null;
+  if (typeof humidity !== 'number' || !Number.isFinite(humidity) || humidity <= 0) return null;
+  const a = 17.27;
+  const b = 237.7;
+  const alpha = (a * tempC) / (b + tempC) + Math.log(Math.min(humidity, 100) / 100);
+  const value = (b * alpha) / (a - alpha);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** "13h 42m" between sunrise and sunset, or null when either is missing. */
+export function daylightDuration(
+  sunrise: number | null | undefined,
+  sunset: number | null | undefined,
+): string | null {
+  if (typeof sunrise !== 'number' || typeof sunset !== 'number') return null;
+  const seconds = sunset - sunrise;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return `${hours}h ${minutes.toString().padStart(2, '0')}m`;
+}
+
 export function formatPressure(hPa: number | null | undefined): string {
   if (typeof hPa !== 'number' || !Number.isFinite(hPa)) return '--';
   return `${Math.round(hPa)} hPa`;
