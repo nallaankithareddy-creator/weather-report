@@ -9,8 +9,8 @@ interface DailyForecastProps {
 }
 
 export default function DailyForecast({ data, units }: DailyForecastProps) {
-  const lows = data.daily.map((day) => day.tempMin);
-  const highs = data.daily.map((day) => day.tempMax);
+  const lows = data.daily.map((day) => day.min);
+  const highs = data.daily.map((day) => day.max);
   const overallMin = Math.min(...lows);
   const overallMax = Math.max(...highs);
   const span = Math.max(overallMax - overallMin, 1);
@@ -23,8 +23,8 @@ export default function DailyForecast({ data, units }: DailyForecastProps) {
       </header>
       <div className="daily" role="list">
         {data.daily.map((day, index) => {
-          const left = ((day.tempMin - overallMin) / span) * 100;
-          const width = Math.max(((day.tempMax - day.tempMin) / span) * 100, 6);
+          const left = ((day.min - overallMin) / span) * 100;
+          const width = Math.max(((day.max - day.min) / span) * 100, 6);
           return (
             <div className="daily__row" role="listitem" key={day.date}>
               <div className="daily__day">
@@ -42,8 +42,8 @@ export default function DailyForecast({ data, units }: DailyForecastProps) {
                 <span className="daily__bar-fill" style={{ left: `${left}%`, width: `${width}%` }} />
               </div>
               <div className="daily__temps">
-                <span className="daily__low">{formatTemp(day.tempMin, units)}</span>
-                <span className="daily__high">{formatTemp(day.tempMax, units)}</span>
+                <span className="daily__low">{formatTemp(day.min, units)}</span>
+                <span className="daily__high">{formatTemp(day.max, units)}</span>
               </div>
             </div>
           );
