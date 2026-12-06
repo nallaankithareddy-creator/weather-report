@@ -241,6 +241,10 @@ test('reset-password exchanges the token, updates the password and signs the use
     password: 'new-secret-1',
   });
   const body = await res.json();
+  if (res.status !== 200) {
+    console.error('DEBUG status', res.status, 'body', JSON.stringify(body));
+    console.error('DEBUG calls', JSON.stringify(calls, null, 1));
+  }
 
   assert.equal(res.status, 200);
   assert.equal(body.updated, true);
