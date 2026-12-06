@@ -5,7 +5,11 @@
  * is ever bundled into the browser build.
  */
 export function loadConfig(env = process.env) {
-  const openWeatherKey = (env.OPENWEATHER_API_KEY ?? '').trim();
+  // Accept the common dashboard spellings of the key so a variable saved as
+  // OPENWEATHERAPI_KEY (no underscore) still configures the provider.
+  const openWeatherKey = (
+    env.OPENWEATHER_API_KEY ?? env.OPENWEATHERAPI_KEY ?? env.OPENWEATHER_KEY ?? ''
+  ).trim();
   const supabaseUrl = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const supabaseKey = (env.SUPABASE_ANON_KEY ?? env.SUPABASE_PUBLISHABLE_KEY ?? '').trim();
   const nodeEnv = env.NODE_ENV ?? 'development';
