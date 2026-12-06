@@ -4,38 +4,29 @@ import { formatTimestamp } from '../lib/format';
 interface HistoryPanelProps {
   history: HistoryEntry[];
   loading: boolean;
-  signedIn: boolean;
   onSelect: (entry: HistoryEntry) => void;
   onClear: () => void;
-  onSignIn: () => void;
 }
 
-export default function HistoryPanel({ history, loading, signedIn, onSelect, onClear, onSignIn }: HistoryPanelProps) {
+export default function HistoryPanel({ history, loading, onSelect, onClear }: HistoryPanelProps) {
   return (
     <section className="panel panel--compact" aria-label="Search history">
       <header className="panel__header">
         <h2>Search history</h2>
-        {signedIn && history.length > 0 ? (
+        {history.length > 0 ? (
           <button type="button" className="link-button" onClick={onClear}>
             Clear
           </button>
         ) : null}
       </header>
 
-      {!signedIn ? (
-        <div className="empty">
-          <p>Sign in to keep a history of the places you check.</p>
-          <button type="button" className="button button--ghost" onClick={onSignIn}>
-            Sign in
-          </button>
-        </div>
-      ) : loading ? (
+      {loading ? (
         <div className="empty">
           <p>Loading history…</p>
         </div>
       ) : history.length === 0 ? (
         <div className="empty">
-          <p>Searches you run while signed in will appear here.</p>
+          <p>Cities you look up will appear here, newest first.</p>
         </div>
       ) : (
         <ul className="history">
