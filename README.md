@@ -39,7 +39,7 @@ Set these in **Settings → Environment variables** (they are read by the server
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `OPENWEATHER_API_KEY` | yes | OpenWeatherMap API key used by the backend proxy. `OPENWEATHERAPI_KEY` and `OPENWEATHER_KEY` are accepted as aliases, so a key saved under any of those spellings works. |
+| `OPENWEATHERMAP_API_KEY` | yes | OpenWeatherMap API key used by the backend proxy. This is the canonical name used across the project. `OPENWEATHER_API_KEY`, `OPENWEATHERAPI_KEY` and `OPENWEATHER_KEY` are still read as deprecated fallbacks so an existing deployment keeps working until the variable is renamed. |
 | `SUPABASE_URL` | yes | Supabase project URL (auth + database) |
 | `SUPABASE_ANON_KEY` | yes | Supabase anon key, used on the server only |
 | `PORT` | no | Server port (default `3000`) |
@@ -47,6 +47,9 @@ Set these in **Settings → Environment variables** (they are read by the server
 Optional tuning: `OPENWEATHER_CACHE_TTL_MS`, `OPENWEATHER_TIMEOUT_MS`,
 `OPENWEATHER_BASE_URL`, `AUTH_RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_WINDOW_MS`,
 `COOKIE_SECURE`.
+
+`GET /api/health` returns `weather.keySource`, the name of the variable that actually
+supplied the key (never the value), so a misnamed setting is visible in one request.
 
 ## Database setup
 

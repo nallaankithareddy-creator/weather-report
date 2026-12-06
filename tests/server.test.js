@@ -114,7 +114,7 @@ function startServer(app) {
 function baseConfig(overrides = {}) {
   return loadConfig({
     NODE_ENV: 'test',
-    OPENWEATHER_API_KEY: '',
+    OPENWEATHERMAP_API_KEY: '',
     SUPABASE_URL: '',
     SUPABASE_ANON_KEY: '',
     ...overrides,
@@ -130,6 +130,7 @@ test('GET /api/health reports provider configuration flags', async () => {
     assert.equal(body.ok, true);
     assert.equal(body.weather.provider, 'openweathermap');
     assert.equal(body.weather.configured, false);
+    assert.equal(body.weather.keySource, null);
     assert.equal(body.auth.configured, false);
   } finally {
     server.close();
@@ -199,7 +200,7 @@ test('weather service proxies provider data, caches it, and never leaks the key'
     return new Response('not found', { status: 404 });
   };
 
-  const config = baseConfig({ OPENWEATHER_API_KEY: 'test-key-value' });
+  const config = baseConfig({ OPENWEATHERMAP_API_KEY: 'test-key-value' });
   const weather = createWeatherService(config, { fetchImpl });
 
   const first = await weather.getWeather({ city: 'London' });
@@ -217,7 +218,7 @@ test('weather service proxies provider data, caches it, and never leaks the key'
 });
 
 test('weather service maps provider auth failures to an actionable error', async () => {
-  const config = baseConfig({ OPENWEATHER_API_KEY: 'bad-key' });
+  const config = baseConfig({ OPENWEATHERMAP_API_KEY: 'bad-key' });
   const weather = createWeatherService(config, {
     fetchImpl: async () => new Response('{"cod":401}', { status: 401 }),
   });
@@ -231,20 +232,33 @@ test('weather service maps provider auth failures to an actionable error', async
   );
 });
 
-test('accepts OPENWEATHERAPI_KEY as an alias for the provider key', () => {
-  const alias = loadConfig({ OPENWEATHERAPI_KEY: 'alias-key' });
-  assert.equal(alias.openWeather.apiKey, 'alias-key');
-  assert.equal(alias.openWeather.configured, true);
+test('OPENWEATHERMAP_API_KEY is the canonical name and wins over legacy spellings', () => {
+  const canonical = loadConfig({ OPENWEATHERMAP_API_KEY: 'canonical-key' });
+  assert.equal(canonical.openWeather.apiKey, 'canonical-key');
+  assert.equal(canonical.openWeather.configured, true);
+  assert.equal(canonical.openWeather.keySource, 'OPENWEATHERMAP_API_KEY');
 
-  const canonical = loadConfig({ OPENWEATHER_API_KEY: 'canonical', OPENWEATHERAPI_KEY: 'alias' });
-  assert.equal(canonical.openWeather.apiKey, 'canonical', 'the canonical name wins');
+  const precedence = loadConfig({
+    OPENWEATHERMAP_API_KEY: 'canonical',
+    OPENWEATHER_API_KEY: 'legacy',
+    OPENWEATHERAPI_KEY: 'legacy-nounderscore',
+  });
+  assert.equal(precedence.openWeather.apiKey, 'canonical', 'the canonical name wins');
+  assert.equal(precedence.openWeather.keySource, 'OPENWEATHERMAP_API_KEY');
 
-  const blank = loadConfig({ OPENWEATHER_API_KEY: '   ' });
+  for (const legacy of ['OPENWEATHER_API_KEY', 'OPENWEATHERAPI_KEY', 'OPENWEATHER_KEY']) {
+    const alias = loadConfig({ [legacy]: 'legacy-key' });
+    assert.equal(alias.openWeather.apiKey, 'legacy-key', `${legacy} still configures the provider`);
+    assert.equal(alias.openWeather.keySource, legacy, 'the source variable is reported');
+  }
+
+  const blank = loadConfig({ OPENWEATHERMAP_API_KEY: '   ', OPENWEATHER_API_KEY: '' });
   assert.equal(blank.openWeather.configured, false, 'blank keys count as missing');
+  assert.equal(blank.openWeather.keySource, null);
 });
 
 test('weather service reports unknown cities as 404', async () => {
-  const config = baseConfig({ OPENWEATHER_API_KEY: 'key' });
+  const config = baseConfig({ OPENWEATHERMAP_API_KEY: 'key' });
   const weather = createWeatherService(config, { fetchImpl: async () => Response.json([]) });
   await assert.rejects(
     () => weather.getWeather({ city: 'Atlantis' }),
