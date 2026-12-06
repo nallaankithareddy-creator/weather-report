@@ -4,12 +4,48 @@ import { clearSessionCookies, setSessionCookies } from '../session.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-function readCredentials(body) {
+// Never reveal whether an address has an account: this text is identical for
+// known and unknown emails (Supabase itself also returns 200 for both).
+const RESET_SENT_MESSAGE =
+  'If an account exists for that email address, a password reset link is on its way. Check your inbox and spam folder.';
+const RECOVERY_INVALID_MESSAGE =
+  'That password reset link is invalid or has expired. Request a new link and try again.';
+
+// GoTrue error codes that mean "mail could not be delivered" rather than
+// "that address has no account" — these are safe and useful to surface.
+const EMAIL_DELIVERY_CODES = new Set([
+  'email_provider_disabled',
+  'email_not_configured',
+  'smtp_not_configured',
+  'email_send_failed',
+]);
+const RATE_LIMIT_CODES = new Set(['over_email_send_rate_limit', 'over_request_rate_limit']);
+
+function readEmail(body) {
   const email = String(body?.email ?? '').trim().toLowerCase();
-  const password = String(body?.password ?? '');
   if (!EMAIL_RE.test(email)) throw badRequest('Enter a valid email address.', { field: 'email' });
+  return email;
+}
+
+function readPassword(body) {
+  const password = String(body?.password ?? '');
   if (password.length < 8) throw badRequest('Passwords must be at least 8 characters long.', { field: 'password' });
-  return { email, password };
+  if (password.length > 200) throw badRequest('Use 200 characters or fewer for your password.', { field: 'password' });
+  return password;
+}
+
+function readCredentials(body) {
+  return { email: readEmail(body), password: readPassword(body) };
+}
+
+/** Public base URL used for the reset redirect; falls back to the request origin. */
+function publicBaseUrl(req, config) {
+  const configured = String(config.publicUrl ?? '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const first = (value) => String(value ?? '').split(',')[0].trim();
+  const proto = first(req.headers['x-forwarded-proto']) || req.protocol || 'http';
+  const host = first(req.headers['x-forwarded-host']) || first(req.headers.host);
+  return host ? `${proto}://${host}` : '';
 }
 
 export function createAuthRouter({ config, supabase }) {
@@ -88,6 +124,93 @@ export function createAuthRouter({ config, supabase }) {
         }
       }
       return res.json({ user: req.auth.user, preferences, authConfigured: true, databaseReady });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/forgot-password', async (req, res, next) => {
+    try {
+      const email = readEmail(req.body);
+      const base = publicBaseUrl(req, config);
+      const redirectTo = base ? `${base}/reset-password` : undefined;
+      const generic = { sent: true, message: RESET_SENT_MESSAGE, redirectTo: redirectTo ?? null };
+
+      try {
+        await supabase.requestPasswordReset({ email, redirectTo });
+        return res.json({ ...generic, delivered: true });
+      } catch (error) {
+        // Accounts are not configured at all: that is a deployment problem, not
+        // an account-existence signal, so it stays a 503 like the other routes.
+        if (error instanceof ApiError && error.code === 'auth_not_configured') throw error;
+
+        const code = String(error?.code ?? '');
+        const status = Number(error?.status ?? 0);
+        console.warn('[auth] password reset email not sent:', code || status, error?.message ?? '');
+
+        if (status === 429 || RATE_LIMIT_CODES.has(code)) {
+          throw new ApiError(
+            429,
+            'reset_rate_limited',
+            'Too many password reset requests. Wait a few minutes and try again.',
+          );
+        }
+        if (EMAIL_DELIVERY_CODES.has(code)) {
+          throw new ApiError(
+            503,
+            'email_not_configured',
+            'Password reset emails are not enabled for this Supabase project yet. Turn on the email provider or add custom SMTP in Supabase Authentication settings.',
+          );
+        }
+        // Unknown address, unconfirmed account and provider hiccups all look the
+        // same to the caller so the endpoint cannot be used to enumerate users.
+        return res.status(202).json({ ...generic, delivered: false });
+      }
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/reset-password', async (req, res, next) => {
+    try {
+      const password = readPassword(req.body);
+      const accessToken = String(req.body?.accessToken ?? '').trim();
+      const refreshToken = String(req.body?.refreshToken ?? '').trim();
+      const tokenHash = String(req.body?.tokenHash ?? '').trim();
+
+      // The recovery link can arrive as #access_token/#refresh_token (implicit
+      // flow) or as ?token_hash=&type=recovery (newer templates). Both are
+      // exchanged for a short-lived session before the password is changed.
+      let session = null;
+      if (!accessToken && tokenHash) {
+        session = (await supabase.verifyRecoveryToken({ tokenHash })).session;
+      } else if (!accessToken && refreshToken) {
+        session = (await supabase.refreshSession(refreshToken))?.session ?? null;
+      }
+
+      const token = accessToken || session?.access_token || '';
+      if (!token) throw badRequest(RECOVERY_INVALID_MESSAGE, { field: 'token' });
+
+      const user = await supabase.updatePassword({ accessToken: token, password });
+
+      // Sign the user in with the fresh recovery session (same httpOnly cookie
+      // scheme as login) so they land on the dashboard already authenticated.
+      if (session?.access_token) {
+        setSessionCookies(res, session, config);
+      } else if (accessToken && refreshToken) {
+        setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken, expires_in: 3600 }, config);
+      }
+
+      return res.json({
+        updated: true,
+        user: user
+          ? {
+              id: user.id,
+              email: user.email ?? null,
+              displayName: user.user_metadata?.display_name ?? null,
+            }
+          : null,
+      });
     } catch (error) {
       return next(error);
     }
