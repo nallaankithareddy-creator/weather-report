@@ -75,7 +75,8 @@ const icons = {
 };
 
 export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, onToggleFavorite }: CurrentWeatherProps) {
-  const { location, current, isDay } = data;
+  const { location, current } = data;
+  const { isDay } = current;
   const theme = weatherTheme(current.condition, isDay);
   const updated = new Date(data.fetchedAt);
 
@@ -87,7 +88,7 @@ export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, 
           <h1 className="current__city">{location.name}</h1>
           <p className="current__region">
             {[location.state, location.country].filter(Boolean).join(', ') || '—'} · Local time{' '}
-            {formatLocalTime(current.dt, data.timezoneOffset, units)}
+            {formatLocalTime(current.dt, location.timezone, units)}
           </p>
         </div>
         <button
@@ -143,8 +144,8 @@ export default function CurrentWeather({ data, units, isFavorite, favoriteBusy, 
         <Metric label="Cloud cover" value={`${Math.round(current.clouds)}%`} detail="Sky" icon={icons.clouds} />
         <Metric
           label="Sun"
-          value={formatLocalTime(data.sunrise, data.timezoneOffset, units)}
-          detail={`Sets ${formatLocalTime(data.sunset, data.timezoneOffset, units)}`}
+          value={formatLocalTime(current.sunrise, location.timezone, units)}
+          detail={`Sets ${formatLocalTime(current.sunset, location.timezone, units)}`}
           icon={icons.sunrise}
         />
       </div>

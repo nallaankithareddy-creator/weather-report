@@ -1,6 +1,4 @@
-import type { Favorite } from '../types';
-import { formatTemp } from '../lib/format';
-import type { UnitSystem } from '../types';
+import type { Favorite, UnitSystem } from '../types';
 
 interface FavoritesPanelProps {
   favorites: Favorite[];
@@ -54,8 +52,8 @@ export default function FavoritesPanel({
                 <button type="button" className="favorites__main" onClick={() => onSelect(favorite)}>
                   <span className="favorites__name">{favorite.city_name}</span>
                   <span className="favorites__meta">
-                    {[favorite.state_name, favorite.country_code].filter(Boolean).join(', ')}
-                    {favorite.last_temp_c !== null ? ` · ${formatTemp(favorite.last_temp_c, units)}` : ''}
+                    {[favorite.state, favorite.country_code].filter(Boolean).join(', ') ||
+                      `${favorite.lat.toFixed(2)}, ${favorite.lon.toFixed(2)}`}
                   </span>
                 </button>
                 <button
