@@ -1,8 +1,6 @@
 import type {
   AuthResponse,
   CitySuggestion,
-  Favorite,
-  HistoryEntry,
   MeResponse,
   Preferences,
   User,
@@ -105,16 +103,7 @@ export const api = {
 
   weatherByCoords: (lat: number, lon: number) => request<WeatherDashboard>(`/api/weather?${coordsQuery(lat, lon)}`),
 
-  favorites: () => request<{ favorites: Favorite[] }>('/api/me/favorites'),
-
-  addFavorite: (city: { name: string; country?: string; state?: string; lat: number; lon: number }) =>
-    request<{ favorite: Favorite }>('/api/me/favorites', {
-      method: 'POST',
-      body: JSON.stringify(city),
-    }),
-
-  removeFavorite: (id: string) =>
-    request<{ removed: boolean }>(`/api/me/favorites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  favorites: () => request<{ favorites: never[] }>('/api/me/favorites'),
 
   preferences: () => request<{ preferences: Preferences }>('/api/me/preferences'),
 
@@ -128,8 +117,4 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-
-  history: (limit = 8) => request<{ history: HistoryEntry[] }>(`/api/me/history?limit=${limit}`),
-
-  clearHistory: () => request<{ cleared: boolean }>('/api/me/history', { method: 'DELETE' }),
 };
