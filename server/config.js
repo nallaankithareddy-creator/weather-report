@@ -21,6 +21,9 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT ?? 3000),
     nodeEnv,
     isProduction: nodeEnv === 'production',
+    // Public origin used to build the password-reset redirect. When unset the
+    // server derives the origin from the incoming request.
+    publicUrl: (env.PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, ''),
     openWeather: {
       apiKey: openWeatherKey,
       configured: Boolean(openWeatherKey),
