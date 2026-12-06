@@ -104,10 +104,10 @@ test('daily clamps to available data and stays ordered', () => {
 });
 
 function startServer(app) {
-  const server = app.listen(0, '127.0.0.1');
+  const server = app.listen(0, '0.0.0.0');
   return once(server, 'listening').then(() => {
     const { port } = server.address();
-    return { server, base: `http://127.0.0.1:${port}` };
+    return { server, base: `http://0.0.0.0:${port}` };
   });
 }
 
