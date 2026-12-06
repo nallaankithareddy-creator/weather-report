@@ -273,25 +273,29 @@ export function createSupabaseService(config) {
   }
 
   /** Supabase Auth updateUser({ password }) — the supported password change path. */
-  async function updatePassword({ accessToken, refreshToken, password }) {
+  async function updatePassword({ accessToken, password }) {
     requireConfigured();
-    const client = clientFor(accessToken);
-    // updateUser() needs an actual session on the client, not just an
-    // Authorization header; without one Supabase answers "Auth session missing!".
-    if (refreshToken) {
-      const { error: sessionError } = await client.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-      if (sessionError) {
-        throw new ApiError(
-          400,
-          'invalid_recovery_token',
-          'That password reset link is invalid or has expired. Request a new link and try again.',
-        );
-      }
-    }
-    const { data, error } = await client.auth.updateUser({ password });
+    // GoTrue's user endpoint accepts the recovery access token directly. Using
+    // fetch avoids depending on client session state: auth.updateUser() fails
+    // with "Auth session missing!" when no session is attached to the client.
+    const response = await fetch(`${url}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password }),
+    });
+    const payload = await response.json().catch(() => null);
+    const error = response.ok
+      ? null
+      : {
+          status: response.status,
+          code: payload?.error_code ?? payload?.code,
+          message: payload?.msg ?? payload?.message ?? '',
+        };
+    const data = { user: payload };
     if (error) {
       const message = String(error.message ?? '');
       const code = String(error.code ?? '');
