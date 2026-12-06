@@ -114,8 +114,9 @@ const mockSupabase = http.createServer(async (req, res) => {
   // Auth: exchange a token_hash (recovery or signup) for a session
   if (url.pathname === '/auth/v1/verify' && req.method === 'POST') {
     const verifyToken = body?.token_hash ?? url.searchParams.get('token_hash');
-    const valid =
-      verifyOutcome === 'ok' && (verifyToken === 'good-recovery-hash' || verifyToken === 'good-signup-hash');
+    // Success vs. expiry is controlled by the scenario; the token value itself is
+    // passed through so the test can assert what the app forwarded to Supabase.
+    const valid = verifyOutcome === 'ok' && Boolean(verifyToken);
     if (!valid) {
       return send(res, 403, {
         code: 403,
