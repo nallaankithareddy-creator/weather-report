@@ -1,29 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import SearchBar from './components/SearchBar';
 import CurrentWeather from './components/CurrentWeather';
 import HourlyForecast from './components/HourlyForecast';
 import DailyForecast from './components/DailyForecast';
-import FavoritesPanel from './components/FavoritesPanel';
-import HistoryPanel from './components/HistoryPanel';
+import InsightPanels from './components/InsightPanels';
 import SettingsDialog from './components/SettingsDialog';
 import WeatherIcon from './components/WeatherIcon';
 import { api } from './api';
 import { placeLabel } from './lib/format';
 import { weatherTheme } from './lib/theme';
 import { localStore } from './lib/storage';
-import type {
-  CitySuggestion,
-  Favorite,
-  HistoryEntry,
-  Preferences,
-  UnitSystem,
-  WeatherDashboard,
-  WeatherTarget,
-} from './types';
+import type { CitySuggestion, Preferences, UnitSystem, WeatherDashboard, WeatherTarget } from './types';
 
 const DEFAULT_CITY = 'London';
-const HISTORY_LIMIT = 8;
-const FAVORITES_LIMIT = 12;
 
 const EMPTY_PREFERENCES: Preferences = {
   unit_system: 'metric',
@@ -31,14 +20,6 @@ const EMPTY_PREFERENCES: Preferences = {
   default_lat: null,
   default_lon: null,
 };
-
-function placeKey(name: string, country: string): string {
-  return `${name.trim().toLowerCase()}|${(country ?? '').trim().toLowerCase()}`;
-}
-
-function newId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
 
 function skeleton() {
   return (
@@ -50,13 +31,21 @@ function skeleton() {
   );
 }
 
+function sideSkeleton() {
+  return (
+    <div className="skeleton-stack skeleton-stack--side" aria-hidden="true">
+      <div className="panel skeleton skeleton--card" />
+      <div className="panel skeleton skeleton--card" />
+      <div className="panel skeleton skeleton--card" />
+    </div>
+  );
+}
+
 export default function App() {
   const [preferences, setPreferences] = useState<Preferences>(() => localStore.preferences() ?? EMPTY_PREFERENCES);
   const [data, setData] = useState<WeatherDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; code: string } | null>(null);
-  const [favorites, setFavorites] = useState<Favorite[]>(() => localStore.favorites());
-  const [history, setHistory] = useState<HistoryEntry[]>(() => localStore.history());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const lastTarget = useRef<WeatherTarget>({ city: DEFAULT_CITY });
@@ -70,59 +59,33 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const recordHistory = useCallback((result: WeatherDashboard) => {
-    const entry: HistoryEntry = {
-      id: newId(),
-      city_name: result.location.name,
-      country_code: result.location.country ?? '',
-      state: result.location.state ?? '',
-      lat: result.location.lat,
-      lon: result.location.lon,
-      searched_at: new Date().toISOString(),
-    };
-    const key = placeKey(entry.city_name, entry.country_code);
-    setHistory((prev) => {
-      const next = [entry, ...prev.filter((item) => placeKey(item.city_name, item.country_code) !== key)].slice(
-        0,
-        HISTORY_LIMIT,
-      );
-      localStore.saveHistory(next);
-      return next;
-    });
+  const loadWeather = useCallback(async (target: WeatherTarget, { quiet = false } = {}) => {
+    lastTarget.current = target;
+    if (!quiet) setLoading(true);
+    setError(null);
+    try {
+      const result =
+        typeof target.lat === 'number' && typeof target.lon === 'number'
+          ? await api.weatherByCoords(target.lat, target.lon)
+          : await api.weatherByCity(target.city ?? DEFAULT_CITY);
+      setData(result);
+      return result;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not load weather data.';
+      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : 'error';
+      setError({ message, code });
+      return null;
+    } finally {
+      setLoading(false);
+    }
   }, []);
-
-  const loadWeather = useCallback(
-    async (target: WeatherTarget, { quiet = false, remember = true } = {}) => {
-      lastTarget.current = target;
-      if (!quiet) setLoading(true);
-      setError(null);
-      try {
-        const result =
-          typeof target.lat === 'number' && typeof target.lon === 'number'
-            ? await api.weatherByCoords(target.lat, target.lon)
-            : await api.weatherByCity(target.city ?? DEFAULT_CITY);
-        setData(result);
-        if (remember) recordHistory(result);
-        return result;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Could not load weather data.';
-        const code =
-          typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : 'error';
-        setError({ message, code });
-        return null;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [recordHistory],
-  );
 
   // Initial boot: restore saved preferences, then load the default city.
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
 
-    (async () => {
+    void (async () => {
       const searchParams = new URLSearchParams(window.location.search);
       const urlCity = searchParams.get('city');
       const stored = localStore.preferences();
@@ -134,7 +97,7 @@ export default function App() {
             ? { city: stored.default_city }
             : { city: DEFAULT_CITY };
 
-      await loadWeather(target, { remember: false });
+      await loadWeather(target);
     })();
   }, [loadWeather]);
 
@@ -182,91 +145,15 @@ export default function App() {
     setToast('Preferences saved in this browser.');
   }, []);
 
-  const currentFavorite = useMemo(() => {
-    if (!data) return null;
-    const key = placeKey(data.location.name, data.location.country);
-    return favorites.find((item) => placeKey(item.city_name, item.country_code) === key) ?? null;
-  }, [data, favorites]);
-
-  const toggleFavorite = useCallback(() => {
-    if (!data) return;
-    const key = placeKey(data.location.name, data.location.country);
-    const existing = favorites.find((item) => placeKey(item.city_name, item.country_code) === key);
-
-    if (existing) {
-      const next = favorites.filter((item) => item.id !== existing.id);
-      setFavorites(next);
-      localStore.saveFavorites(next);
-      setToast(`${existing.city_name} removed from favourites.`);
-      return;
-    }
-
-    if (favorites.length >= FAVORITES_LIMIT) {
-      setToast(`You can save up to ${FAVORITES_LIMIT} cities. Remove one to add another.`);
-      return;
-    }
-
-    const next = [
-      ...favorites,
-      {
-        id: newId(),
-        city_name: data.location.name,
-        country_code: data.location.country ?? '',
-        state: data.location.state ?? '',
-        lat: data.location.lat,
-        lon: data.location.lon,
-        created_at: new Date().toISOString(),
-      },
-    ];
-    setFavorites(next);
-    localStore.saveFavorites(next);
-    setToast(`${data.location.name} saved to favourites.`);
-  }, [data, favorites]);
-
-  const removeFavorite = useCallback((favorite: Favorite) => {
-    setFavorites((prev) => {
-      const next = prev.filter((item) => item.id !== favorite.id);
-      localStore.saveFavorites(next);
-      return next;
-    });
-    setToast(`${favorite.city_name} removed from favourites.`);
-  }, []);
-
-  const openFavorite = useCallback(
-    (favorite: Favorite) => {
-      void loadWeather({ lat: favorite.lat, lon: favorite.lon, label: favorite.city_name });
-    },
-    [loadWeather],
-  );
-
-  const openHistoryEntry = useCallback(
-    (entry: HistoryEntry) => {
-      if (typeof entry.lat === 'number' && typeof entry.lon === 'number') {
-        void loadWeather({ lat: entry.lat, lon: entry.lon, label: entry.city_name });
-      } else {
-        void loadWeather({ city: entry.city_name });
-      }
-    },
-    [loadWeather],
-  );
-
-  const clearHistory = useCallback(() => {
-    setHistory([]);
-    localStore.saveHistory([]);
-    setToast('Search history cleared.');
-  }, []);
-
   const theme = data ? weatherTheme(data.current.condition, data.current.isDay) : 'clear-day';
-  const activeFavoriteKey = data ? placeKey(data.location.name, data.location.country) : null;
-  const currentPlace = data
-    ? { name: data.location.name, lat: data.location.lat, lon: data.location.lon }
-    : null;
+  const currentPlace = data ? { name: data.location.name, lat: data.location.lat, lon: data.location.lon } : null;
 
   return (
     <div className={`app theme-${theme}`}>
       <div className="app__backdrop" aria-hidden="true">
         <span className="orb orb--one" />
         <span className="orb orb--two" />
+        <span className="orb orb--three" />
       </div>
 
       <div className="app__inner">
@@ -307,7 +194,12 @@ export default function App() {
         </header>
 
         <div className="search-row">
-          <SearchBar onSelect={selectCity} onSubmitText={submitSearchText} onUseMyLocation={useMyLocation} busy={loading} />
+          <SearchBar
+            onSelect={selectCity}
+            onSubmitText={submitSearchText}
+            onUseMyLocation={useMyLocation}
+            busy={loading}
+          />
         </div>
 
         {error ? (
@@ -328,13 +220,7 @@ export default function App() {
 
             {data ? (
               <>
-                <CurrentWeather
-                  data={data}
-                  units={units}
-                  isFavorite={Boolean(currentFavorite)}
-                  favoriteBusy={false}
-                  onToggleFavorite={toggleFavorite}
-                />
+                <CurrentWeather data={data} units={units} />
                 <HourlyForecast data={data} units={units} />
                 <DailyForecast data={data} units={units} />
               </>
@@ -344,27 +230,20 @@ export default function App() {
               <section className="panel panel--empty">
                 <h2>No weather loaded yet</h2>
                 <p>Search for a city above, or try your current location.</p>
-                <button type="button" className="button button--primary" onClick={() => void loadWeather({ city: DEFAULT_CITY })}>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => void loadWeather({ city: DEFAULT_CITY })}
+                >
                   Load {DEFAULT_CITY}
                 </button>
               </section>
             ) : null}
           </main>
 
-          <aside className="layout__side">
-            <FavoritesPanel
-              favorites={favorites}
-              activeKey={activeFavoriteKey}
-              loading={false}
-              onSelect={openFavorite}
-              onRemove={removeFavorite}
-            />
-            <HistoryPanel
-              history={history}
-              loading={false}
-              onSelect={openHistoryEntry}
-              onClear={clearHistory}
-            />
+          <aside className="layout__side" aria-label="Weather insights">
+            {data ? <InsightPanels data={data} units={units} /> : null}
+            {!data && loading ? sideSkeleton() : null}
           </aside>
         </div>
 
@@ -375,10 +254,14 @@ export default function App() {
           </p>
           <p className="footer__meta">
             {data
-              ? `Showing ${placeLabel({ name: data.location.name, state: data.location.state, country: data.location.country })}`
+              ? `Showing ${placeLabel({
+                  name: data.location.name,
+                  state: data.location.state,
+                  country: data.location.country,
+                })}`
               : 'Ready'}
             {data?.cached ? ' · cached result' : ''}
-            {' · favourites saved in this browser'}
+            {' · preferences saved in this browser'}
           </p>
         </footer>
       </div>
