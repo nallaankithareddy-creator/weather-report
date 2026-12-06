@@ -10,6 +10,8 @@ const RESET_SENT_MESSAGE =
   'If an account exists for that email address, a password reset link is on its way. Check your inbox and spam folder.';
 const RECOVERY_INVALID_MESSAGE =
   'That password reset link is invalid or has expired. Request a new link and try again.';
+const CONFIRM_INVALID_MESSAGE =
+  'That confirmation link is invalid or has expired. Sign in to send yourself a new one.';
 
 // GoTrue error codes that mean "mail could not be delivered" rather than
 // "that address has no account" — these are safe and useful to surface.
@@ -55,14 +57,19 @@ export function createAuthRouter({ config, supabase }) {
     try {
       const { email, password } = readCredentials(req.body);
       const displayName = String(req.body?.displayName ?? '').trim().slice(0, 80) || null;
-      const { user, session } = await supabase.signUp({ email, password, displayName });
+      const base = publicBaseUrl(req, config);
+      // Point the confirmation email at this deployment instead of relying on the
+      // Supabase project's Site URL, which may still be a localhost default.
+      const emailRedirectTo = base ? `${base}/auth/confirm` : undefined;
+      const { user, session } = await supabase.signUp({ email, password, displayName, emailRedirectTo });
 
       if (!session?.access_token) {
         return res.status(201).json({
           authenticated: false,
           requiresEmailConfirmation: true,
           user: { id: user?.id ?? null, email },
-          message: 'Account created. Check your email to confirm your address, then sign in.',
+          message:
+            'Account created. Check your email and open the confirmation link — it brings you straight back to this dashboard.',
         });
       }
 
@@ -124,6 +131,41 @@ export function createAuthRouter({ config, supabase }) {
         }
       }
       return res.json({ user: req.auth.user, preferences, authConfigured: true, databaseReady });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/confirm', async (req, res, next) => {
+    try {
+      const accessToken = String(req.body?.accessToken ?? '').trim();
+      const refreshToken = String(req.body?.refreshToken ?? '').trim();
+      const tokenHash = String(req.body?.tokenHash ?? '').trim();
+
+      // Supabase returns the confirmation session either as a URL fragment
+      // (#access_token=…&refresh_token=…&type=signup) or, with newer templates,
+      // as ?token_hash=…&type=signup which has to be verified server-side.
+      let session = null;
+      if (accessToken) {
+        session = { access_token: accessToken, refresh_token: refreshToken || null, expires_in: 3600 };
+      } else if (tokenHash) {
+        session = (await supabase.verifyEmailToken({ tokenHash })).session;
+      }
+
+      if (!session?.access_token) throw badRequest(CONFIRM_INVALID_MESSAGE, { field: 'token' });
+
+      const user = await supabase.getUser(session.access_token);
+      setSessionCookies(res, session, config);
+      await supabase.ensureProfile(session.access_token, user).catch(() => {});
+
+      return res.json({
+        confirmed: true,
+        user: {
+          id: user?.id ?? null,
+          email: user?.email ?? null,
+          displayName: user?.user_metadata?.display_name ?? null,
+        },
+      });
     } catch (error) {
       return next(error);
     }
