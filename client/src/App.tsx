@@ -5,38 +5,39 @@ import HourlyForecast from './components/HourlyForecast';
 import DailyForecast from './components/DailyForecast';
 import FavoritesPanel from './components/FavoritesPanel';
 import HistoryPanel from './components/HistoryPanel';
-import AccountCard from './components/AccountCard';
-import AuthDialog from './components/AuthDialog';
 import SettingsDialog from './components/SettingsDialog';
 import WeatherIcon from './components/WeatherIcon';
 import { api } from './api';
 import { placeLabel } from './lib/format';
 import { weatherTheme } from './lib/theme';
+import { localStore } from './lib/storage';
 import type {
   CitySuggestion,
   Favorite,
   HistoryEntry,
-  MeResponse,
   Preferences,
   UnitSystem,
-  User,
   WeatherDashboard,
   WeatherTarget,
 } from './types';
 
 const DEFAULT_CITY = 'London';
-const UNITS_KEY = 'weather-dashboard:units';
+const HISTORY_LIMIT = 8;
+const FAVORITES_LIMIT = 12;
 
-function readStoredUnits(): UnitSystem {
-  try {
-    return localStorage.getItem(UNITS_KEY) === 'imperial' ? 'imperial' : 'metric';
-  } catch {
-    return 'metric';
-  }
-}
+const EMPTY_PREFERENCES: Preferences = {
+  unit_system: 'metric',
+  default_city: null,
+  default_lat: null,
+  default_lon: null,
+};
 
 function placeKey(name: string, country: string): string {
   return `${name.trim().toLowerCase()}|${(country ?? '').trim().toLowerCase()}`;
+}
+
+function newId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function skeleton() {
@@ -50,28 +51,13 @@ function skeleton() {
 }
 
 export default function App() {
-  const [preferences, setPreferences] = useState<Preferences>(() => ({
-    unit_system: readStoredUnits(),
-    default_city: null,
-    default_lat: null,
-    default_lon: null,
-  }));
+  const [preferences, setPreferences] = useState<Preferences>(() => localStore.preferences() ?? EMPTY_PREFERENCES);
   const [data, setData] = useState<WeatherDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; code: string } | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [authConfigured, setAuthConfigured] = useState(true);
-  const [databaseReady, setDatabaseReady] = useState(true);
-  const [favorites, setFavorites] = useState<Favorite[]>([]);
-  const [favoritesLoading, setFavoritesLoading] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
+  const [favorites, setFavorites] = useState<Favorite[]>(() => localStore.favorites());
+  const [history, setHistory] = useState<HistoryEntry[]>(() => localStore.history());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const lastTarget = useRef<WeatherTarget>({ city: DEFAULT_CITY });
   const bootstrapped = useRef(false);
@@ -84,54 +70,54 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadWeather = useCallback(async (target: WeatherTarget, { quiet = false } = {}) => {
-    lastTarget.current = target;
-    if (!quiet) setLoading(true);
-    setError(null);
-    try {
-      const result =
-        typeof target.lat === 'number' && typeof target.lon === 'number'
-          ? await api.weatherByCoords(target.lat, target.lon)
-          : await api.weatherByCity(target.city ?? DEFAULT_CITY);
-      setData(result);
-      return result;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not load weather data.';
-      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : 'error';
-      setError({ message, code });
-      return null;
-    } finally {
-      setLoading(false);
-    }
+  const recordHistory = useCallback((result: WeatherDashboard) => {
+    const entry: HistoryEntry = {
+      id: newId(),
+      city_name: result.location.name,
+      country_code: result.location.country ?? '',
+      state: result.location.state ?? '',
+      lat: result.location.lat,
+      lon: result.location.lon,
+      searched_at: new Date().toISOString(),
+    };
+    const key = placeKey(entry.city_name, entry.country_code);
+    setHistory((prev) => {
+      const next = [entry, ...prev.filter((item) => placeKey(item.city_name, item.country_code) !== key)].slice(
+        0,
+        HISTORY_LIMIT,
+      );
+      localStore.saveHistory(next);
+      return next;
+    });
   }, []);
 
-  const refreshFavorites = useCallback(async () => {
-    setFavoritesLoading(true);
-    try {
-      const { favorites: list } = await api.favorites();
-      setFavorites(list);
-    } catch (err) {
-      if (err instanceof Error && 'code' in err && (err as { code: string }).code === 'database_not_initialized') {
-        setDatabaseReady(false);
+  const loadWeather = useCallback(
+    async (target: WeatherTarget, { quiet = false, remember = true } = {}) => {
+      lastTarget.current = target;
+      if (!quiet) setLoading(true);
+      setError(null);
+      try {
+        const result =
+          typeof target.lat === 'number' && typeof target.lon === 'number'
+            ? await api.weatherByCoords(target.lat, target.lon)
+            : await api.weatherByCity(target.city ?? DEFAULT_CITY);
+        setData(result);
+        if (remember) recordHistory(result);
+        return result;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Could not load weather data.';
+        const code =
+          typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : 'error';
+        setError({ message, code });
+        return null;
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setFavoritesLoading(false);
-    }
-  }, []);
+    },
+    [recordHistory],
+  );
 
-  const refreshHistory = useCallback(async () => {
-    setHistoryLoading(true);
-    try {
-      const { history: list } = await api.history(8);
-      setHistory(list);
-    } catch {
-      /* history is non-critical */
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, []);
-
-  // Initial boot: restore session, preferences, then load the default city.
+  // Initial boot: restore saved preferences, then load the default city.
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
@@ -139,62 +125,31 @@ export default function App() {
     (async () => {
       const searchParams = new URLSearchParams(window.location.search);
       const urlCity = searchParams.get('city');
-      // The reset page sends people here with ?forgot=1 when their link expired.
-      if (searchParams.get('forgot') === '1') {
-        setAuthMode('forgot');
-        setAuthOpen(true);
-      }
-      let me: MeResponse | null = null;
-      try {
-        me = await api.me();
-      } catch {
-        me = null;
-      }
-
-      if (me) {
-        setAuthConfigured(me.authConfigured);
-        setDatabaseReady(me.databaseReady);
-        setUser(me.user);
-        if (me.preferences) {
-          setPreferences((prev) => ({
-            ...prev,
-            ...me.preferences,
-            unit_system: me.preferences?.unit_system ?? prev.unit_system,
-          }));
-        }
-        if (me.user) {
-          void refreshFavorites();
-          void refreshHistory();
-        }
-      }
-
-      const serverPrefs = me?.preferences ?? null;
+      const stored = localStore.preferences();
       const target: WeatherTarget = urlCity
         ? { city: urlCity }
-        : typeof serverPrefs?.default_lat === 'number' && typeof serverPrefs?.default_lon === 'number'
-          ? { lat: serverPrefs.default_lat, lon: serverPrefs.default_lon, label: serverPrefs.default_city ?? undefined }
-          : serverPrefs?.default_city
-            ? { city: serverPrefs.default_city }
+        : typeof stored?.default_lat === 'number' && typeof stored?.default_lon === 'number'
+          ? { lat: stored.default_lat, lon: stored.default_lon, label: stored.default_city ?? undefined }
+          : stored?.default_city
+            ? { city: stored.default_city }
             : { city: DEFAULT_CITY };
 
-      await loadWeather(target);
+      await loadWeather(target, { remember: false });
     })();
-  }, [loadWeather, refreshFavorites, refreshHistory]);
+  }, [loadWeather]);
 
   const selectCity = useCallback(
     async (city: CitySuggestion) => {
       await loadWeather({ city: city.name, lat: city.lat, lon: city.lon });
-      if (user) void refreshHistory();
     },
-    [loadWeather, refreshHistory, user],
+    [loadWeather],
   );
 
   const submitSearchText = useCallback(
     async (query: string) => {
       await loadWeather({ city: query });
-      if (user) void refreshHistory();
     },
-    [loadWeather, refreshHistory, user],
+    [loadWeather],
   );
 
   const useMyLocation = useCallback(() => {
@@ -206,68 +161,26 @@ export default function App() {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         void loadWeather({ lat: position.coords.latitude, lon: position.coords.longitude });
-        if (user) void refreshHistory();
       },
       () => setToast('Location permission was denied. Search for a city instead.'),
       { timeout: 10000, maximumAge: 60000 },
     );
-  }, [loadWeather, refreshHistory, user]);
+  }, [loadWeather]);
 
-  const changeUnits = useCallback(
-    async (nextUnits: UnitSystem) => {
-      setPreferences((prev) => ({ ...prev, unit_system: nextUnits }));
-      try {
-        localStorage.setItem(UNITS_KEY, nextUnits);
-      } catch {
-        /* storage may be blocked: units still apply for this session */
-      }
-      if (!user) return;
-      try {
-        const { preferences: saved } = await api.savePreferences({
-          unitSystem: nextUnits,
-          defaultCity: preferences.default_city,
-          defaultLat: preferences.default_lat,
-          defaultLon: preferences.default_lon,
-        });
-        setPreferences((prev) => ({ ...prev, ...saved }));
-      } catch {
-        setToast('Units applied here, but could not be synced to your account.');
-      }
-    },
-    [preferences, user],
-  );
+  const applyUnits = useCallback((nextUnits: UnitSystem) => {
+    setPreferences((prev) => {
+      const next = { ...prev, unit_system: nextUnits };
+      localStore.savePreferences(next);
+      return next;
+    });
+  }, []);
 
-  const saveSettings = useCallback(
-    async (next: Preferences) => {
-      setSavingSettings(true);
-      setSettingsError(null);
-      setPreferences(next);
-      try {
-        localStorage.setItem(UNITS_KEY, next.unit_system);
-      } catch {
-        /* ignore */
-      }
-      if (user) {
-        try {
-          const { preferences: saved } = await api.savePreferences({
-            unitSystem: next.unit_system,
-            defaultCity: next.default_city,
-            defaultLat: next.default_lat,
-            defaultLon: next.default_lon,
-          });
-          setPreferences({ ...next, ...saved });
-        } catch (err) {
-          setSettingsError(err instanceof Error ? err.message : 'Could not save your preferences.');
-          setSavingSettings(false);
-          return;
-        }
-      }
-      setSavingSettings(false);
-      setSettingsOpen(false);
-      setToast('Preferences saved.');
-    },
-    [user],
-  );
+  const saveSettings = useCallback((next: Preferences) => {
+    setPreferences(next);
+    localStore.savePreferences(next);
+    setSettingsOpen(false);
+    setToast('Preferences saved in this browser.');
+  }, []);
 
   const currentFavorite = useMemo(() => {
     if (!data) return null;
@@ -275,56 +188,55 @@ export default function App() {
     return favorites.find((item) => placeKey(item.city_name, item.country_code) === key) ?? null;
   }, [data, favorites]);
 
-  const toggleFavorite = useCallback(async () => {
+  const toggleFavorite = useCallback(() => {
     if (!data) return;
-    if (!user) {
-      setAuthMode('login');
-      setAuthOpen(true);
-      setToast('Sign in to save favourite cities.');
+    const key = placeKey(data.location.name, data.location.country);
+    const existing = favorites.find((item) => placeKey(item.city_name, item.country_code) === key);
+
+    if (existing) {
+      const next = favorites.filter((item) => item.id !== existing.id);
+      setFavorites(next);
+      localStore.saveFavorites(next);
+      setToast(`${existing.city_name} removed from favourites.`);
       return;
     }
-    setFavoriteBusy(true);
-    try {
-      if (currentFavorite) {
-        await api.removeFavorite(currentFavorite.id);
-        setFavorites((prev) => prev.filter((item) => item.id !== currentFavorite.id));
-        setToast(`${currentFavorite.city_name} removed from favourites.`);
-      } else {
-        const { favorite } = await api.addFavorite({
-          name: data.location.name,
-          country: data.location.country,
-          state: data.location.state,
-          lat: data.location.lat,
-          lon: data.location.lon,
-        });
-        if (favorite) {
-          setFavorites((prev) => (prev.some((item) => item.id === favorite.id) ? prev : [...prev, favorite]));
-        }
-        setToast(`${data.location.name} saved to favourites.`);
-      }
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Could not update favourites.');
-    } finally {
-      setFavoriteBusy(false);
-    }
-  }, [currentFavorite, data, user]);
 
-  const removeFavorite = useCallback(async (favorite: Favorite) => {
-    try {
-      await api.removeFavorite(favorite.id);
-      setFavorites((prev) => prev.filter((item) => item.id !== favorite.id));
-      setToast(`${favorite.city_name} removed from favourites.`);
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Could not remove that favourite.');
+    if (favorites.length >= FAVORITES_LIMIT) {
+      setToast(`You can save up to ${FAVORITES_LIMIT} cities. Remove one to add another.`);
+      return;
     }
+
+    const next = [
+      ...favorites,
+      {
+        id: newId(),
+        city_name: data.location.name,
+        country_code: data.location.country ?? '',
+        state: data.location.state ?? '',
+        lat: data.location.lat,
+        lon: data.location.lon,
+        created_at: new Date().toISOString(),
+      },
+    ];
+    setFavorites(next);
+    localStore.saveFavorites(next);
+    setToast(`${data.location.name} saved to favourites.`);
+  }, [data, favorites]);
+
+  const removeFavorite = useCallback((favorite: Favorite) => {
+    setFavorites((prev) => {
+      const next = prev.filter((item) => item.id !== favorite.id);
+      localStore.saveFavorites(next);
+      return next;
+    });
+    setToast(`${favorite.city_name} removed from favourites.`);
   }, []);
 
   const openFavorite = useCallback(
     (favorite: Favorite) => {
       void loadWeather({ lat: favorite.lat, lon: favorite.lon, label: favorite.city_name });
-      if (user) void refreshHistory();
     },
-    [loadWeather, refreshHistory, user],
+    [loadWeather],
   );
 
   const openHistoryEntry = useCallback(
@@ -338,52 +250,10 @@ export default function App() {
     [loadWeather],
   );
 
-  const clearHistory = useCallback(async () => {
-    try {
-      await api.clearHistory();
-      setHistory([]);
-      setToast('Search history cleared.');
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Could not clear history.');
-    }
-  }, []);
-
-  const handleAuthenticated = useCallback(
-    async (nextUser: User) => {
-      setUser(nextUser);
-      setAuthOpen(false);
-      setToast(`Signed in as ${nextUser.displayName ?? nextUser.email}.`);
-      await Promise.all([refreshFavorites(), refreshHistory()]);
-      try {
-        const { preferences: saved } = await api.preferences();
-        if (saved) {
-          setPreferences((prev) => ({ ...prev, ...saved }));
-          if (saved.unit_system) {
-            try {
-              localStorage.setItem(UNITS_KEY, saved.unit_system);
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      } catch {
-        /* preferences are optional */
-      }
-      if (lastTarget.current) void loadWeather(lastTarget.current, { quiet: true });
-    },
-    [loadWeather, refreshFavorites, refreshHistory],
-  );
-
-  const signOut = useCallback(async () => {
-    try {
-      await api.logout();
-    } catch {
-      /* clear the UI regardless */
-    }
-    setUser(null);
-    setFavorites([]);
+  const clearHistory = useCallback(() => {
     setHistory([]);
-    setToast('Signed out. Your saved cities stay in your account.');
+    localStore.saveHistory([]);
+    setToast('Search history cleared.');
   }, []);
 
   const theme = data ? weatherTheme(data.current.condition, data.current.isDay) : 'clear-day';
@@ -416,7 +286,7 @@ export default function App() {
               <button
                 type="button"
                 className={units === 'metric' ? 'is-active' : ''}
-                onClick={() => void changeUnits('metric')}
+                onClick={() => applyUnits('metric')}
                 aria-pressed={units === 'metric'}
               >
                 °C
@@ -424,7 +294,7 @@ export default function App() {
               <button
                 type="button"
                 className={units === 'imperial' ? 'is-active' : ''}
-                onClick={() => void changeUnits('imperial')}
+                onClick={() => applyUnits('imperial')}
                 aria-pressed={units === 'imperial'}
               >
                 °F
@@ -433,22 +303,6 @@ export default function App() {
             <button type="button" className="button button--ghost" onClick={() => setSettingsOpen(true)}>
               Preferences
             </button>
-            {user ? (
-              <button type="button" className="button button--ghost" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthOpen(true);
-                }}
-              >
-                Sign in
-              </button>
-            )}
           </div>
         </header>
 
@@ -478,8 +332,8 @@ export default function App() {
                   data={data}
                   units={units}
                   isFavorite={Boolean(currentFavorite)}
-                  favoriteBusy={favoriteBusy}
-                  onToggleFavorite={() => void toggleFavorite()}
+                  favoriteBusy={false}
+                  onToggleFavorite={toggleFavorite}
                 />
                 <HourlyForecast data={data} units={units} />
                 <DailyForecast data={data} units={units} />
@@ -498,43 +352,18 @@ export default function App() {
           </main>
 
           <aside className="layout__side">
-            <AccountCard
-              user={user}
-              authConfigured={authConfigured}
-              databaseReady={databaseReady}
-              onSignIn={() => {
-                setAuthMode('login');
-                setAuthOpen(true);
-              }}
-              onSignUp={() => {
-                setAuthMode('signup');
-                setAuthOpen(true);
-              }}
-              onSignOut={() => void signOut()}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
             <FavoritesPanel
               favorites={favorites}
               activeKey={activeFavoriteKey}
-              loading={favoritesLoading}
-              signedIn={Boolean(user)}
+              loading={false}
               onSelect={openFavorite}
-              onRemove={(favorite) => void removeFavorite(favorite)}
-              onSignIn={() => {
-                setAuthMode('login');
-                setAuthOpen(true);
-              }}
+              onRemove={removeFavorite}
             />
             <HistoryPanel
               history={history}
-              loading={historyLoading}
-              signedIn={Boolean(user)}
+              loading={false}
               onSelect={openHistoryEntry}
-              onClear={() => void clearHistory()}
-              onSignIn={() => {
-                setAuthMode('login');
-                setAuthOpen(true);
-              }}
+              onClear={clearHistory}
             />
           </aside>
         </div>
@@ -545,31 +374,23 @@ export default function App() {
             never exposed to the browser.
           </p>
           <p className="footer__meta">
-            {data ? `Showing ${placeLabel({ name: data.location.name, state: data.location.state, country: data.location.country })}` : 'Ready'}
+            {data
+              ? `Showing ${placeLabel({ name: data.location.name, state: data.location.state, country: data.location.country })}`
+              : 'Ready'}
             {data?.cached ? ' · cached result' : ''}
+            {' · favourites saved in this browser'}
           </p>
         </footer>
       </div>
 
-      <AuthDialog
-        open={authOpen}
-        initialMode={authMode}
-        onClose={() => setAuthOpen(false)}
-        onAuthenticated={(nextUser) => void handleAuthenticated(nextUser)}
-      />
-
       <SettingsDialog
         open={settingsOpen}
-        signedIn={Boolean(user)}
         preferences={preferences}
         currentPlace={currentPlace}
-        saving={savingSettings}
-        error={settingsError}
-        onClose={() => {
-          setSettingsOpen(false);
-          setSettingsError(null);
-        }}
-        onSave={(next) => void saveSettings(next)}
+        saving={false}
+        error={null}
+        onClose={() => setSettingsOpen(false)}
+        onSave={saveSettings}
       />
 
       {toast ? (
