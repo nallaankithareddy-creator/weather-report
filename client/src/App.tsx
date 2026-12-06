@@ -67,7 +67,7 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -137,7 +137,13 @@ export default function App() {
     bootstrapped.current = true;
 
     (async () => {
-      const urlCity = new URLSearchParams(window.location.search).get('city');
+      const searchParams = new URLSearchParams(window.location.search);
+      const urlCity = searchParams.get('city');
+      // The reset page sends people here with ?forgot=1 when their link expired.
+      if (searchParams.get('forgot') === '1') {
+        setAuthMode('forgot');
+        setAuthOpen(true);
+      }
       let me: MeResponse | null = null;
       try {
         me = await api.me();
